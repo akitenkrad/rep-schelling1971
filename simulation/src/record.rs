@@ -21,7 +21,7 @@ pub fn replication() -> Replication {
             "segregation-from-mild-preference",
             "Mild individual preferences produce marked collective segregation",
         ))
-        .obsidian_note("研究/98_論文レポート/80-再現実験/実装完了/schelling1971/設計書.md")
+        .obsidian_note("研究/98_論文レポート/80-再現実験/実装完了/rep-schelling1971/設計書.md")
 }
 
 /// Records one simulation run.

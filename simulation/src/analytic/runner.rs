@@ -158,7 +158,7 @@ fn start_run<T: Serialize + ?Sized>(
     let run = Run::start(
         RunOptions::new("schelling-analytic", subcommand)
             .scratch(scratch)
-            .repo_id("schelling1971")
+            .repo_id("rep-schelling1971")
             .domain("analysis")
             .results_root(output_base)
             .parameters(parameters)

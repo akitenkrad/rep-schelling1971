@@ -814,7 +814,7 @@ fn cmd_run(args: RunArgs, scratch: bool) {
     let mut rv = Run::start(
         RunOptions::new("schelling", "run")
             .scratch(scratch)
-            .repo_id("schelling1971")
+            .repo_id("rep-schelling1971")
             .domain("simulation")
             .results_root(&args.output_dir)
             .parameters(&parameters)
@@ -935,7 +935,7 @@ fn cmd_sweep(args: SweepArgs, scratch: bool) {
     let parent = Run::start(
         RunOptions::new("schelling", "sweep")
             .scratch(scratch)
-            .repo_id("schelling1971")
+            .repo_id("rep-schelling1971")
             .domain("simulation")
             .results_root(&args.output_dir)
             .parameters(&sweep_parameters)
@@ -1003,7 +1003,7 @@ fn cmd_sweep(args: SweepArgs, scratch: bool) {
         let mut child = Run::start(
             RunOptions::new("schelling", "run")
                 .scratch(scratch)
-                .repo_id("schelling1971")
+                .repo_id("rep-schelling1971")
                 .domain("simulation")
                 .results_root(&args.output_dir)
                 .parameters(&parameters)
