@@ -55,12 +55,25 @@ uv run schelling-tools reproduce --skip-build
 | `s_shaped_cdf` | — (original) | Piecewise-linear (S-shaped CDF) | Not a figure of the paper |
 | `tolerant_minority` | — (original) | Unequal numbers + tolerant minority (B R_max = 4) | Not a figure of the paper |
 | `quota_b20` | — (original) | Strong quota (B pop_max = 20) | Not a figure of the paper |
-| `fig30a_in_tipping_only` | Fig. 30a | B extremely tolerant | In-tipping only |
-| `fig30b_out_tipping_only` | Fig. 30b | Same structure as Fig. 18 | Out-tipping only |
-| `fig31_both_tipping` | Fig. 31 | W intolerant + B tolerant | Both tipping, toward all_black |
-| `fig32_neither_tipping` | Fig. 32 | Affine intercept = 20, slope = 20 | No tipping, toward a mix |
+| `fig30_upper` | Fig. 30 (upper) | C = 100; W linear R_max = 2; B with a tolerant tail (R up to 200); turnover 0.02 | Blacks' curve encloses the full all-white point (in-tipping from the first black); ends all black and full |
+| `fig30_lower` | Fig. 30 (lower) | C = 100; W linear R_max = 2; B linear R_max = 8; turnover 0.02 | In-tipping point b = 12.5; from (100, 0) stays all white and full |
+| `fig31_middle` | Fig. 31 (middle) | C = 100; W linear R_max = 1; 50 B linear R_max = 8 | Whites content nowhere on the line; ends all black with 50 vacant |
+| `fig31_lower` | Fig. 31 (lower) | C = 100; W linear R_max = 1; 20 B, none below 5:1 | Ends mixed near (72.4, 20.0) with 7.6 vacant |
+| `fig32` | Fig. 32 | C = 100; W with 20 zero-tolerance whites (multi-peaked curve); B as in `fig30_upper` | White evacuation stops on b ∈ [20, 34.35]; ends mixed and full at (80, 20) |
 
 Rows marked "— (original)" are settings of this replication, not figures of the paper. Earlier versions named them `fig23`–`fig29`, but they do not match the paper's figures of those numbers; those names no longer resolve.
+
+### Tipping (Figs. 30–32)
+
+The paper's tipping section (pp. 181–186) applies the bounded-neighborhood model to an area with a fixed number of dwellings $C$, and discusses Figs. 30–32 entirely through where the two reaction curves lie relative to the capacity line $W + B = C$. **The paper gives no numbers for these figures**, so the five tipping presets are schedules constructed to match the description of each panel (all with $C = 100$); they are not read off the paper.
+
+The tipping experiments are checked on the capacity line, against `tipping_analysis.json`:
+
+- whether an in-tipping point exists (the start of the first range of $b$ where blacks are content on the line — where the blacks' curve cuts the capacity line),
+- whether it is at $b \le 1$ (`encloses_all_white`: blacks come in from the first one),
+- the end state of the trajectory: `all_white` / `all_black` / `mixed` / `empty`, whether the area is full, and the number of vacant dwellings (±0.5).
+
+The former four-way classification (`in_tipping_only` / `out_tipping_only` / `both` / `neither`) and the presets `fig30a` / `fig30b` / `fig31` have been removed: that classification is not in the paper, and the former presets had no capacity.
 
 ## Notes
 

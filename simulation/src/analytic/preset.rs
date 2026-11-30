@@ -13,11 +13,15 @@ pub struct Preset {
     pub description: &'static str,
     pub phase: PhaseConfig,
     pub default_init: (f64, f64),
+    /// Turnover rate used by `tipping` when `--turnover` is not given (0.0 for the BNM presets).
+    pub default_turnover: f64,
 }
 
 /// Constructs a PhaseConfig from a preset name. Returns None for an unknown name.
 ///
-/// `fig18`–`fig22` and `fig30a`–`fig32` follow the figures of the same number in the paper.
+/// `fig18`–`fig22` follow the figures of the same number in the paper. `fig30_upper`,
+/// `fig30_lower`, `fig31_middle`, `fig31_lower` and `fig32` are constructed to match the paper's
+/// description of the panels of Figs. 30–32, for which the paper gives no numbers.
 /// The other presets (`quota_b30`, `asymmetric_tolerance`, ...) are original settings of this
 /// replication and are deliberately not named after a figure.
 pub fn lookup(name: &str) -> Option<Preset> {
@@ -34,9 +38,10 @@ pub fn lookup(name: &str) -> Option<Preset> {
         "s_shaped_cdf" => Some(s_shaped_cdf()),
         "tolerant_minority" => Some(tolerant_minority()),
         "quota_b20" => Some(quota_b20()),
-        "fig30a" => Some(fig30a()),
-        "fig30b" => Some(fig30b()),
-        "fig31" => Some(fig31()),
+        "fig30_upper" => Some(fig30_upper()),
+        "fig30_lower" => Some(fig30_lower()),
+        "fig31_middle" => Some(fig31_middle()),
+        "fig31_lower" => Some(fig31_lower()),
         "fig32" => Some(fig32()),
         _ => None,
     }
@@ -57,9 +62,10 @@ pub fn all_names() -> Vec<&'static str> {
         "s_shaped_cdf",
         "tolerant_minority",
         "quota_b20",
-        "fig30a",
-        "fig30b",
-        "fig31",
+        "fig30_upper",
+        "fig30_lower",
+        "fig31_middle",
+        "fig31_lower",
         "fig32",
     ]
 }
@@ -74,6 +80,7 @@ fn fig18() -> Preset {
             b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 50.0 },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (50.0, 25.0),
     }
 }
@@ -92,6 +99,7 @@ fn fig19() -> Preset {
             b_schedule: ToleranceSchedule::Linear { r_max: 5.0, pop_max: 100.0 },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (50.0, 50.0),
     }
 }
@@ -109,6 +117,7 @@ fn fig20() -> Preset {
             b_schedule: ToleranceSchedule::Linear { r_max: 5.0, pop_max: 50.0 },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (50.0, 25.0),
     }
 }
@@ -126,6 +135,7 @@ fn fig21() -> Preset {
             capacity: None,
         },
         // Start just off the unstable mixed point (50, 50) so the trajectory shows the departure.
+        default_turnover: 0.0,
         default_init: (55.0, 45.0),
     }
 }
@@ -152,6 +162,7 @@ fn fig22() -> Preset {
             },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (30.0, 30.0),
     }
 }
@@ -166,6 +177,7 @@ fn quota_b30() -> Preset {
             b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 30.0 },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (50.0, 15.0),
     }
 }
@@ -181,6 +193,7 @@ fn asymmetric_tolerance() -> Preset {
             b_schedule: ToleranceSchedule::Linear { r_max: 1.0, pop_max: 100.0 },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (50.0, 50.0),
     }
 }
@@ -205,6 +218,7 @@ fn zero_tolerance_intercept() -> Preset {
             },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (60.0, 60.0),
     }
 }
@@ -220,6 +234,7 @@ fn capacity_120() -> Preset {
             b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
             capacity: Some(120.0),
         },
+        default_turnover: 0.0,
         default_init: (60.0, 50.0),
     }
 }
@@ -242,6 +257,7 @@ fn s_shaped_cdf() -> Preset {
             },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (55.0, 55.0),
     }
 }
@@ -256,6 +272,7 @@ fn tolerant_minority() -> Preset {
             b_schedule: ToleranceSchedule::Linear { r_max: 4.0, pop_max: 50.0 },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (60.0, 25.0),
     }
 }
@@ -270,88 +287,115 @@ fn quota_b20() -> Preset {
             b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 20.0 },
             capacity: None,
         },
+        default_turnover: 0.0,
         default_init: (60.0, 10.0),
     }
 }
 
-/// Fig.30a: In-tipping only. The all-W endpoint is unstable → B agents begin entering spontaneously.
-/// The B tolerance schedule is permissive, so B agents want to enter even in the all-W state.
-fn fig30a() -> Preset {
+/// B schedule shared by `fig30_upper` and `fig32`: the most tolerant few blacks accept even a
+/// 100:1 ratio (R reaches 200), so $W_B(1) \approx 181$ and the very first black is content in a full
+/// all-white area.
+fn tolerant_tail_black() -> ToleranceSchedule {
+    ToleranceSchedule::PiecewiseLinear {
+        points: vec![(0.0, 0.0), (2.0, 60.0), (10.0, 90.0), (200.0, 100.0)],
+        pop_max: 100.0,
+    }
+}
+
+/// Fig.30 (upper panel). Constructed to match the paper's description of Fig. 30 (the paper gives
+/// no numbers): the blacks' reaction curve encloses the lower right-hand point (the full all-white
+/// area), so blacks come in from the first one, and the whites' curve falls below the capacity line
+/// at b = 50. With turnover the blacks replace leaving whites until b passes 50, then the whites
+/// leave and the area ends all black and full.
+fn fig30_upper() -> Preset {
     Preset {
-        name: "fig30a",
-        description: "Fig.30a: In-tipping only. The B side is extremely tolerant, producing spontaneous inflow from the all-W state.",
+        name: "fig30_upper",
+        description: "Constructed to match the paper's description of Fig. 30 (the paper gives no numbers): upper panel. C=100; W linear (R_max=2, 100); B piecewise (0,0),(2,60),(10,90),(200,100), 100. The blacks' curve encloses the full all-white point; with turnover 0.02 the area tips to all black.",
         phase: PhaseConfig {
-            // W follows the ordinary linear form.
             w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
-            // B is very tolerant (R_max=8) → B agents want to enter even with W at 100.
-            b_schedule: ToleranceSchedule::Linear { r_max: 8.0, pop_max: 50.0 },
-            capacity: None,
+            b_schedule: tolerant_tail_black(),
+            capacity: Some(100.0),
         },
+        default_turnover: 0.02,
         default_init: (100.0, 0.0),
     }
 }
 
-/// Fig.30b: Out-tipping only. Same as Fig.18 (unstable mixing, two stable endpoints).
-fn fig30b() -> Preset {
+/// Fig.30 (lower panel). Constructed to match the paper's description of Fig. 30 (the paper gives
+/// no numbers): the blacks' reaction curve cuts the capacity line at b = 12.5 (the in-tipping
+/// point), so a full all-white area stays white until something brings in about 12.5 blacks;
+/// from (85, 15) the area tips to all black and full.
+fn fig30_lower() -> Preset {
     Preset {
-        name: "fig30b",
-        description:
-            "Fig.30b: Out-tipping only. Linear schedules as in Fig.18, with two stable endpoints.",
+        name: "fig30_lower",
+        description: "Constructed to match the paper's description of Fig. 30 (the paper gives no numbers): lower panel. C=100; W linear (R_max=2, 100); B linear (R_max=8, 100). In-tipping point b=12.5: all white stays all white; from (85, 15) it tips to all black.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 50.0,
-            },
-            capacity: None,
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 8.0, pop_max: 100.0 },
+            capacity: Some(100.0),
         },
-        default_init: (90.0, 5.0),
+        default_turnover: 0.02,
+        default_init: (100.0, 0.0),
     }
 }
 
-/// Fig.31: Both types of tipping. The all-W state is unstable + no stable mixing.
-///
-/// Geometric condition: when the peak of B's reaction curve $W_B(B_{\max}/2) = R_{\max}^B B_{\max}/4$
-/// exceeds $W_{\max}$, a path along which B "extends upward" from $W = W_{\max}$ emerges.
-/// With $R_{\max}^B = 12, B_{\max} = 50, W_{\max} = 100$, $12 \cdot 50/4 = 150 > 100$.
-fn fig31() -> Preset {
+/// Fig.31 (middle panel). Constructed to match the paper's description of Fig. 31 (the paper gives
+/// no numbers): the blacks (50) are too few to fill the area (C = 100), whites are content nowhere
+/// on the capacity line, and blacks are content on b in [15.25, 41.0]. The whites leave and the
+/// area ends all black with 50 dwellings vacant.
+fn fig31_middle() -> Preset {
     Preset {
-        name: "fig31",
-        description: "Fig.31: In-tipping and out-tipping. A tolerant schedule whose B response curve covers the all-W point.",
+        name: "fig31_middle",
+        description: "Constructed to match the paper's description of Fig. 31 (the paper gives no numbers): middle panel. C=100; W linear (R_max=1, 100); B linear (R_max=8, 50). The blacks cannot fill the area: it ends all black, half empty.",
         phase: PhaseConfig {
-            // W is intolerant (R_max=1).
             w_schedule: ToleranceSchedule::Linear { r_max: 1.0, pop_max: 100.0 },
-            // B is extremely tolerant (R_max=12).
-            b_schedule: ToleranceSchedule::Linear { r_max: 12.0, pop_max: 50.0 },
-            capacity: None,
+            b_schedule: ToleranceSchedule::Linear { r_max: 8.0, pop_max: 50.0 },
+            capacity: Some(100.0),
         },
-        default_init: (100.0, 5.0),
+        default_turnover: 0.0,
+        default_init: (80.0, 20.0),
     }
 }
 
-/// Fig.32: Neither type (stable mixing + stable endpoints).
-/// Affine intercept_pop=20, slope=20 (the setting fig19 had before it was corrected to match the paper).
+/// Fig.31 (lower panel). Constructed to match the paper's description of Fig. 31 (the paper gives
+/// no numbers): only 20 blacks, none of whom accepts a ratio below 5:1; the whites stop leaving at
+/// about 72 and the area stays mixed with some dwellings vacant.
+fn fig31_lower() -> Preset {
+    Preset {
+        name: "fig31_lower",
+        description: "Constructed to match the paper's description of Fig. 31 (the paper gives no numbers): lower panel. C=100; W linear (R_max=1, 100); B piecewise (5,0),(10,20), 20. Ends mixed near (72.4, 20) with vacancies.",
+        phase: PhaseConfig {
+            w_schedule: ToleranceSchedule::Linear { r_max: 1.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::PiecewiseLinear {
+                points: vec![(5.0, 0.0), (10.0, 20.0)],
+                pop_max: 20.0,
+            },
+            capacity: Some(100.0),
+        },
+        default_turnover: 0.0,
+        default_init: (85.0, 15.0),
+    }
+}
+
+/// Fig.32. Constructed to match the paper's description of Fig. 32 (the paper gives no numbers):
+/// 20 whites accept no blacks at all, so the whites' reaction curve is multi-peaked — a small hump
+/// near w = 10, rising on w in [20, 80], and 0 above w = 80. On the capacity line the whites are
+/// content again on b in [20, 34.35]: the white evacuation stops there. Without turnover the area
+/// stays mixed and full at (80, 20); with turnover 0.02 b passes 34.35 and it tips to all black.
 fn fig32() -> Preset {
     Preset {
         name: "fig32",
-        description: "Fig.32: No tipping. A stable mixed equilibrium exists, and the endpoints are also stable.",
+        description: "Constructed to match the paper's description of Fig. 32 (the paper gives no numbers): C=100; W piecewise (0,20),(0.5,20),(0.6,80),(2,100), 100; B as in fig30_upper. The white evacuation stops on b in [20, 34.35]: mixed and full at (80, 20) without turnover.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Affine {
-                intercept_pop: 20.0,
-                slope: 20.0,
+            w_schedule: ToleranceSchedule::PiecewiseLinear {
+                points: vec![(0.0, 20.0), (0.5, 20.0), (0.6, 80.0), (2.0, 100.0)],
                 pop_max: 100.0,
             },
-            b_schedule: ToleranceSchedule::Affine {
-                intercept_pop: 20.0,
-                slope: 20.0,
-                pop_max: 100.0,
-            },
-            capacity: None,
+            b_schedule: tolerant_tail_black(),
+            capacity: Some(100.0),
         },
-        default_init: (60.0, 60.0),
+        default_turnover: 0.0,
+        default_init: (97.0, 3.0),
     }
 }
 
@@ -572,6 +616,49 @@ mod tests {
                 last.w,
                 last.b
             );
+        }
+    }
+
+    /// The tipping presets of Figs. 30–32: C = 100, constructed shapes (the paper gives no numbers),
+    /// and the former names no longer resolve.
+    #[test]
+    fn tipping_presets_are_constructed_with_capacity_100() {
+        for old in ["fig30a", "fig30b", "fig31"] {
+            assert!(lookup(old).is_none(), "{old} must not resolve any more");
+        }
+        let cases = [
+            ("fig30_upper", (100.0, 0.0), 0.02),
+            ("fig30_lower", (100.0, 0.0), 0.02),
+            ("fig31_middle", (80.0, 20.0), 0.0),
+            ("fig31_lower", (85.0, 15.0), 0.0),
+            ("fig32", (97.0, 3.0), 0.0),
+        ];
+        for (name, init, turnover) in cases {
+            let p = lookup(name).unwrap();
+            assert_eq!(p.phase.capacity, Some(100.0), "{name}");
+            assert_eq!(p.default_init, init, "{name}");
+            assert_eq!(p.default_turnover, turnover, "{name}");
+            assert!(
+                p.description
+                    .starts_with("Constructed to match the paper's description of Fig. 3"),
+                "{name}: {}",
+                p.description
+            );
+            assert!(
+                p.description.contains("the paper gives no numbers"),
+                "{name}"
+            );
+        }
+        // fig30_upper and fig32 share the blacks' schedule with the tolerant tail (R up to 200).
+        assert_eq!(
+            lookup("fig30_upper").unwrap().phase.b_schedule,
+            lookup("fig32").unwrap().phase.b_schedule
+        );
+        let b = lookup("fig30_upper").unwrap().phase.b_schedule;
+        assert!((b.marginal_tolerance(1.0) - 181.0).abs() < 1e-9);
+        // The BNM presets keep turnover 0.
+        for name in ["fig18", "fig19", "fig20", "fig21", "fig22", "capacity_120"] {
+            assert_eq!(lookup(name).unwrap().default_turnover, 0.0, "{name}");
         }
     }
 }

@@ -1,29 +1,32 @@
 //! Dynamics engine. Evolves the system on the $(W, B)$ phase plane and returns the trajectory and convergence destination.
 //!
+//! Each group moves toward a target population given by its satisfied set
+//! ([`SatisfactionGrid::target`], valid for reaction curves of any shape). One step of exit, entry,
+//! turnover and capacity is [`apply_flows`], shared by the BNM and the tipping model.
+//!
 //! Provides two implementations:
-//! - [`FlowModel::Continuous`]: Continuous-time ODE. The signs of $\dot W, \dot B$ are determined by the region classification,
-//!   and their magnitudes are proportional to the flow coefficients $k_W, k_B$ and the distance from the current point to the target reaction curve. Discretized by the Euler method.
-//! - [`FlowModel::DiscreteBatch`]: At each step, all excess agents exit and all available capacity is filled in one batch,
-//!   a formulation close to the narrative description in the paper.
+//! - [`FlowModel::Continuous`]: Continuous-time Euler method. The desired rate is proportional to the
+//!   flow coefficients $k_W, k_B$ and the distance from the current population to the target.
+//! - [`FlowModel::DiscreteBatch`]: At each step, all excess agents exit and entry fills up to the target
+//!   (and up to the vacancy) in one batch, a formulation close to the narrative description in the paper.
 
 use serde::{Deserialize, Serialize};
 
 use super::phase::{Equilibrium, EquilibriumKind, PhaseConfig};
 use super::reaction::ReactionCurve;
+use super::tolerance::ToleranceSchedule;
 
 /// Flow model.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FlowModel {
-    /// Continuous-time Euler method. Flow rate is proportional to the "distance" from the current point to the reaction curve.
-    /// For example, $\dot W = k_W \cdot \text{sign}(B_W(W) - B) \cdot |B_W(W) - B|^{0+}$.
-    /// Simplification: use the distance itself as the flow rate, with $\dot W = k_W \cdot \text{sign}_W \cdot |\text{distance}|$.
+    /// Continuous-time Euler method. The desired rate is proportional to the distance from the current
+    /// population to its target: $dW = k_W (a_W - W)$, with $a_W$ from [`SatisfactionGrid::target`].
     Continuous { k_w: f64, k_b: f64, dt: f64 },
 
-    /// Discrete batch. At each step:
-    /// - If $B > B_W(W)$, all excess W agents who can no longer tolerate the composition exit.
-    /// - If $W \le W_B(B)$ and capacity is available, external W agents enter.
-    /// - Symmetrically for B.
+    /// Discrete batch. At each step, every dissatisfied W agent above the target exits at once,
+    /// and W agents enter up to the target as far as the vacancy allows (see [`apply_flows`]).
+    /// Symmetrically for B. Equivalent to the continuous update with $k_W = k_B = dt = 1$.
     DiscreteBatch,
 }
 
@@ -52,6 +55,11 @@ pub struct DynamicsConfig {
     /// correctly tips to the all-W endpoint, whereas $dt = 0.01$ was treated as converged after
     /// barely moving from the initial value). Using speed makes the criterion independent of $dt$.
     pub convergence_tol: f64,
+    /// Turnover rate $\tau$: the share of residents who move away per unit time for reasons that have
+    /// nothing to do with the mix (paper p.185, "turnover"). Vacated dwellings are offered to both
+    /// groups (see [`apply_flows`]). 0 disables it, which keeps the BNM results unchanged.
+    #[serde(default)]
+    pub turnover: f64,
 }
 
 impl Default for DynamicsConfig {
@@ -60,6 +68,7 @@ impl Default for DynamicsConfig {
             flow: FlowModel::default(),
             max_steps: 5000,
             convergence_tol: 1e-4,
+            turnover: 0.0,
         }
     }
 }
@@ -94,6 +103,23 @@ pub fn integrate_observed(
     phase: &PhaseConfig,
     cfg: &DynamicsConfig,
     init: (f64, f64),
+    on_step: impl FnMut(usize),
+) -> Trajectory {
+    integrate_observed_with(phase, cfg, init, false, on_step)
+}
+
+/// [`integrate_observed`] with the choice of the "first member" rule of [`SatisfactionGrid`].
+///
+/// The BNM (`bnm`, `bnm-basin`) runs with `first_member_at_one = false`, which keeps its results
+/// exactly as before: judging a group of fewer than one member at $n = 1$ lets a group that has
+/// almost died out come back (e.g. symmetric linear $R_{\max} = 5$ from (10, 45) would end mixed
+/// instead of all B). The tipping model with a capacity uses `true`, so that whether the first black
+/// enters a full all-white area is decided at $n = 1$ (paper p.183).
+pub fn integrate_observed_with(
+    phase: &PhaseConfig,
+    cfg: &DynamicsConfig,
+    init: (f64, f64),
+    first_member_at_one: bool,
     mut on_step: impl FnMut(usize),
 ) -> Trajectory {
     let (mut w, mut b) = init;
@@ -101,6 +127,19 @@ pub fn integrate_observed(
     let b_max = phase.b_schedule.pop_max();
     w = w.clamp(0.0, w_max);
     b = b.clamp(0.0, b_max);
+    // An initial state above the capacity is first brought onto the capacity line in proportion
+    // (the steps themselves never scale residents away; see [`apply_flows`]).
+    if let Some(c) = phase.capacity {
+        if w + b > c && w + b > 0.0 {
+            let scale = c.max(0.0) / (w + b);
+            w *= scale;
+            b *= scale;
+        }
+    }
+
+    let (k_w, k_b, dt) = flow_params(cfg.flow);
+    let w_grid = SatisfactionGrid::new(&phase.w_schedule, first_member_at_one);
+    let b_grid = SatisfactionGrid::new(&phase.b_schedule, first_member_at_one);
 
     let mut history = Vec::with_capacity(cfg.max_steps + 1);
     let mut t = 0.0;
@@ -110,21 +149,20 @@ pub fn integrate_observed(
     let mut converged_step: Option<usize> = None;
 
     for step in 0..cfg.max_steps {
-        let (dw, db, dt) = step_velocity(phase, cfg.flow, w, b);
-        let w_next = (w + dw).clamp(0.0, w_max);
-        let b_next = (b + db).clamp(0.0, b_max);
-
-        // Capacity constraint. If exceeded, clip by proportional allocation.
-        let (w_next, b_next) = if let Some(c) = phase.capacity {
-            if w_next + b_next > c {
-                let scale = c / (w_next + b_next);
-                (w_next * scale, b_next * scale)
-            } else {
-                (w_next, b_next)
-            }
-        } else {
-            (w_next, b_next)
-        };
+        let w_target = w_grid.target(b, w);
+        let b_target = b_grid.target(w, b);
+        let (w_next, b_next) = apply_flows(
+            FlowState { w, b },
+            k_w * (w_target - w),
+            k_b * (b_target - b),
+            FlowLimits {
+                turnover: cfg.turnover,
+                dt,
+                w_max,
+                b_max,
+                capacity: phase.capacity,
+            },
+        );
 
         let delta = (w_next - w).abs().max((b_next - b).abs());
         // Use speed rather than displacement for the criterion (to make it independent of $dt$; see [`DynamicsConfig`]).
@@ -152,102 +190,273 @@ pub fn integrate_observed(
     }
 }
 
-/// Returns $(\dot W \cdot dt, \dot B \cdot dt, dt)$ for one step.
-///
-/// Interpretation of the dynamics (Schelling 1971 §3):
-/// Define a "satisfaction interval" $W \in [W_{lower}(B), W_{upper}(B)]$ on the reaction curve $B_W(W)$.
-/// Within the interval, the most tolerant external W agents enter, approaching the upper bound $W_{upper}$.
-/// Outside the interval (below = too few agents and too high an out-group ratio / above = too many agents and a tolerance-limit violation), agents exit:
-/// - $W < W_{lower}$: move toward 0 (W cannot increase enough to achieve satisfaction / far too few).
-/// - $W > W_{upper}$: move toward $W_{upper}$ (the excess exits).
-/// - If $B$ exceeds the peak of the reaction curve: all W agents exit → 0.
-///
-/// This formulation yields: (i) stable convergence to endpoint equilibria by asymptotic approach, (ii) smooth convergence
-/// to reaction-curve intersections (mixed equilibria) from both directions without chattering, and (iii) saddle points that are unstable under linearization.
-fn step_velocity(phase: &PhaseConfig, flow: FlowModel, w: f64, b: f64) -> (f64, f64, f64) {
-    let w_pop_max = phase.w_schedule.pop_max();
-    let b_pop_max = phase.b_schedule.pop_max();
-    let w_target = directional_target(&phase.w_reaction(), b, w, w_pop_max);
-    let b_target = directional_target(&phase.b_reaction(), w, b, b_pop_max);
-
+/// Returns $(k_W, k_B, dt)$ for a flow model. [`FlowModel::DiscreteBatch`] is the continuous
+/// update with $k_W = k_B = dt = 1$: every step moves the whole gap to the target at once.
+pub fn flow_params(flow: FlowModel) -> (f64, f64, f64) {
     match flow {
-        FlowModel::Continuous { k_w, k_b, dt } => {
-            let dw = k_w * (w_target - w) * dt;
-            let db = k_b * (b_target - b) * dt;
-            (dw, db, dt)
-        }
-        FlowModel::DiscreteBatch => {
-            // Jump directly to the target value in one step.
-            (w_target - w, b_target - b, 1.0)
-        }
+        FlowModel::Continuous { k_w, k_b, dt } => (k_w, k_b, dt),
+        FlowModel::DiscreteBatch => (1.0, 1.0, 1.0),
     }
 }
 
-/// Target of the dynamics.
-/// The destination is determined by the relationship between `own_now` and the "satisfaction interval" $[W_{lower}, W_{upper}]$.
-fn directional_target(rc: &ReactionCurve, other_now: f64, own_now: f64, own_pop_max: f64) -> f64 {
-    // If other_now <= 0, there is no constraint → move toward the full population.
-    if other_now <= 0.0 {
-        return own_pop_max;
-    }
-    let (w_peak, b_peak) = rc.peak();
-    if other_now > b_peak {
-        // Out-group population above the reaction-curve peak → no W level can be satisfactory → all exit.
-        return 0.0;
-    }
-    let upper = upper_root(rc, other_now, own_pop_max, w_peak);
-    let lower = lower_root(rc, other_now, w_peak);
-    if own_now < lower {
-        // Below the satisfaction interval → too few / overcrowded ratio makes everyone dissatisfied → move toward 0.
-        0.0
-    } else {
-        // Within or above the interval → move toward the upper bound W_upper.
-        // Within the interval: entry increases the population to W_upper.
-        // Above the interval: excess agents exit until the population returns to W_upper.
-        upper
-    }
+/// Current populations passed to [`apply_flows`].
+#[derive(Debug, Clone, Copy)]
+pub struct FlowState {
+    pub w: f64,
+    pub b: f64,
 }
 
-/// Upper root satisfying the reaction curve $rc(W) = \text{target}$ (the solution to the right of the peak).
-fn upper_root(rc: &ReactionCurve, target: f64, pop_max: f64, w_peak: f64) -> f64 {
-    let mut lo = w_peak;
-    let mut hi = pop_max;
-    if rc.max_other(hi) >= target {
-        return hi;
+/// Limits and rates passed to [`apply_flows`].
+#[derive(Debug, Clone, Copy)]
+pub struct FlowLimits {
+    /// Turnover rate $\tau$ (share of residents who move away per unit time for reasons unrelated to the mix).
+    pub turnover: f64,
+    pub dt: f64,
+    pub w_max: f64,
+    pub b_max: f64,
+    /// Number of dwellings $C$. `None` means no capacity constraint.
+    pub capacity: Option<f64>,
+}
+
+/// One step of exit, entry and capacity, shared by BNM ([`integrate`]) and the tipping model.
+///
+/// `rate_w` and `rate_b` are the signed desired rates $dW = k_W (a_W - W)$, $dB = k_B (a_B - B)$.
+/// With turnover $\tau$:
+/// - **exit** (always carried out, whatever the capacity):
+///   $e_W = (\max(0, -dW) + \tau W)\,dt$, giving $W_1 = W - e_W$ (likewise for B);
+/// - **desired entry**: $D_W = (\max(0, dW) + [dW \ge 0]\,\tau W)\,dt$ — a group that is
+///   still willing to come in replaces the residents who moved away, a group that is leaving does not;
+/// - **capacity**: with $C$, the vacancy is $V = \max(0, C - W_1 - B_1)$; if $D_W + D_B > V$,
+///   both entries are scaled by $V / (D_W + D_B)$. Residents are never scaled away by the capacity;
+/// - $W_2 = \min(N_W, W_1 + D_W)$, $B_2 = \min(N_B, B_1 + D_B)$.
+///
+/// With no capacity and $\tau = 0$ this is exactly the former update
+/// $W_2 = \text{clamp}(W + dW\,dt, 0, N_W)$ (bit for bit).
+pub fn apply_flows(state: FlowState, rate_w: f64, rate_b: f64, lim: FlowLimits) -> (f64, f64) {
+    let FlowState { w, b } = state;
+    let tau = lim.turnover;
+    let dt = lim.dt;
+    let exit_w = ((-rate_w).max(0.0) + tau * w) * dt;
+    let exit_b = ((-rate_b).max(0.0) + tau * b) * dt;
+    let w1 = (w - exit_w).max(0.0);
+    let b1 = (b - exit_b).max(0.0);
+
+    let mut want_w = (rate_w.max(0.0) + if rate_w >= 0.0 { tau * w } else { 0.0 }) * dt;
+    let mut want_b = (rate_b.max(0.0) + if rate_b >= 0.0 { tau * b } else { 0.0 }) * dt;
+    if let Some(c) = lim.capacity {
+        let vacant = (c - w1 - b1).max(0.0);
+        let want = want_w + want_b;
+        if want > vacant {
+            let scale = if want > 0.0 { vacant / want } else { 0.0 };
+            want_w *= scale;
+            want_b *= scale;
+        }
     }
-    for _ in 0..60 {
-        let mid = 0.5 * (lo + hi);
-        if rc.max_other(mid) >= target {
-            lo = mid;
+    let w2 = (w1 + want_w).min(lim.w_max);
+    let b2 = (b1 + want_b).min(lim.b_max);
+    (w2, b2)
+}
+
+/// Whether sampled values rise (weakly) to one maximum and then fall (weakly).
+fn is_single_peaked(g: &[f64]) -> bool {
+    let Some((i_max, &g_max)) = g
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+    else {
+        return false;
+    };
+    let eps = 1e-12 * g_max.abs().max(1.0);
+    g[..=i_max].windows(2).all(|p| p[1] >= p[0] - eps)
+        && g[i_max..].windows(2).all(|p| p[1] <= p[0] + eps)
+}
+
+/// Number of grid intervals used by [`SatisfactionGrid`] to locate the satisfied set.
+const TARGET_GRID: usize = 2000;
+
+/// Target of the dynamics for one group, valid for reaction curves of any shape
+/// (single-peaked or not).
+///
+/// For a group with `own` members (upper limit $N$) facing `other` members of the other group:
+/// - `other` $\le 0$: the target is $N$;
+/// - the **satisfied set** is $S = \{ n \in [1, N] : \text{other} \le n R(n) \}$ (an $n < 1$ is
+///   judged at $n = 1$: whether the first member of an empty group comes in is decided at $n = 1$);
+/// - with $o = \max(\text{own}, 1)$: if $o \in S$ the target is the upper end of the connected part of
+///   $S$ that contains $o$ (entry); otherwise it is the largest $n < o$ in $S$ (exit down to that level),
+///   or 0 if there is none.
+///
+/// The "first member" rule ($n < 1$ judged at $n = 1$) is switched by `first_member_at_one`.
+/// Without it (BNM mode), $S$ is taken over $(0, N]$ with the strict comparison
+/// other $< nR(n)$ (a group exactly on the lower branch of its curve leaves) and $o = \text{own}$;
+/// on a single-peaked curve the two roots are then computed exactly as before, so the BNM target is
+/// unchanged bit for bit (see [`integrate_observed_with`]).
+///
+/// $S$ is located on a grid of [`TARGET_GRID`] intervals (the reaction curve is evaluated once, when
+/// the grid is built) and each boundary is refined by bisection. For a single-peaked curve (linear
+/// schedules) this gives the former result (upper root of the peak, or 0 below the lower root).
+pub struct SatisfactionGrid<'a> {
+    rc: ReactionCurve<'a>,
+    pop_max: f64,
+    /// Strict comparison `other < n R(n)` (BNM mode, see [`SatisfactionGrid::new`]).
+    strict: bool,
+    /// BNM mode on a single-peaked curve: the peak $(n^*, B^*)$ used by the closed-form roots.
+    single_peak: Option<(f64, f64)>,
+    n: Vec<f64>,
+    g: Vec<f64>,
+}
+
+impl<'a> SatisfactionGrid<'a> {
+    pub fn new(schedule: &'a ToleranceSchedule, first_member_at_one: bool) -> Self {
+        let rc = ReactionCurve::new(schedule);
+        let pop_max = schedule.pop_max();
+        let lo = if first_member_at_one {
+            1.0_f64.min(pop_max)
         } else {
-            hi = mid;
+            0.0
+        };
+        let mut n: Vec<f64> = (0..=TARGET_GRID)
+            .map(|i| lo + (pop_max - lo) * (i as f64) / (TARGET_GRID as f64))
+            .collect();
+        if let Some(last) = n.last_mut() {
+            *last = pop_max;
         }
-        if (hi - lo) < 1e-9 * pop_max.max(1.0) {
-            break;
-        }
-    }
-    lo
-}
-
-/// Lower root satisfying the reaction curve $rc(W) = \text{target}$ (the solution to the left of the peak).
-fn lower_root(rc: &ReactionCurve, target: f64, w_peak: f64) -> f64 {
-    let mut lo = 0.0;
-    let mut hi = w_peak;
-    if rc.max_other(lo) >= target {
-        return lo;
-    }
-    for _ in 0..60 {
-        let mid = 0.5 * (lo + hi);
-        if rc.max_other(mid) >= target {
-            hi = mid;
+        let g: Vec<f64> = n.iter().map(|&x| rc.max_other(x)).collect();
+        let single_peak = if !first_member_at_one && is_single_peaked(&g) {
+            Some(rc.peak())
         } else {
-            lo = mid;
-        }
-        if (hi - lo) < 1e-9 * w_peak.max(1.0) {
-            break;
+            None
+        };
+        Self {
+            rc,
+            pop_max,
+            strict: !first_member_at_one,
+            single_peak,
+            n,
+            g,
         }
     }
-    hi
+
+    fn holds(&self, other: f64, capacity_for_other: f64) -> bool {
+        if self.strict {
+            other < capacity_for_other
+        } else {
+            other <= capacity_for_other
+        }
+    }
+
+    fn satisfied(&self, other: f64, x: f64) -> bool {
+        self.holds(other, self.rc.max_other(x))
+    }
+
+    /// Target population for `own` members facing `other` members (see the type-level doc).
+    pub fn target(&self, other: f64, own: f64) -> f64 {
+        if other <= 0.0 {
+            return self.pop_max;
+        }
+        if let Some(peak) = self.single_peak {
+            return self.single_peak_target(peak, other, own);
+        }
+        let o = own.max(self.n[0]).min(self.pop_max);
+        if self.satisfied(other, o) {
+            // Walk up to the first grid point that leaves S.
+            let mut last_in = o;
+            let start = self.n.partition_point(|&x| x <= o);
+            for i in start..self.n.len() {
+                if self.holds(other, self.g[i]) {
+                    last_in = self.n[i];
+                } else {
+                    return self.bisect(other, last_in, self.n[i]);
+                }
+            }
+            self.pop_max
+        } else {
+            // Walk down to the first grid point that is in S.
+            let mut first_out = o;
+            let end = self.n.partition_point(|&x| x < o);
+            for i in (0..end).rev() {
+                if self.holds(other, self.g[i]) {
+                    return self.bisect(other, self.n[i], first_out);
+                }
+                first_out = self.n[i];
+            }
+            0.0
+        }
+    }
+
+    /// The same set as [`Self::target`] for a single-peaked curve, located through the two roots of
+    /// $n R(n) = \text{other}$ on either side of the peak. Used in BNM mode so that the BNM results
+    /// stay bit-for-bit what they were: the general grid search finds the same roots, but to within
+    /// $10^{-7}$ only, which is enough to move the convergence step of a few basin samples by one.
+    fn single_peak_target(&self, (n_peak, b_peak): (f64, f64), other: f64, own: f64) -> f64 {
+        if other > b_peak {
+            return 0.0;
+        }
+        let upper = self.upper_root(other, n_peak);
+        let lower = self.lower_root(other, n_peak);
+        if own < lower {
+            0.0
+        } else {
+            upper
+        }
+    }
+
+    /// Root of $n R(n) = \text{target}$ to the right of the peak.
+    fn upper_root(&self, target: f64, n_peak: f64) -> f64 {
+        let mut lo = n_peak;
+        let mut hi = self.pop_max;
+        if self.rc.max_other(hi) >= target {
+            return hi;
+        }
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if self.rc.max_other(mid) >= target {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+            if (hi - lo) < 1e-9 * self.pop_max.max(1.0) {
+                break;
+            }
+        }
+        lo
+    }
+
+    /// Root of $n R(n) = \text{target}$ to the left of the peak.
+    fn lower_root(&self, target: f64, n_peak: f64) -> f64 {
+        let mut lo = 0.0;
+        let mut hi = n_peak;
+        if self.rc.max_other(lo) >= target {
+            return lo;
+        }
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if self.rc.max_other(mid) >= target {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+            if (hi - lo) < 1e-9 * n_peak.max(1.0) {
+                break;
+            }
+        }
+        hi
+    }
+
+    /// Boundary between `in_x` (in S) and `out_x` (not in S); returns the point on the S side.
+    fn bisect(&self, other: f64, mut in_x: f64, mut out_x: f64) -> f64 {
+        for _ in 0..60 {
+            let mid = 0.5 * (in_x + out_x);
+            if self.satisfied(other, mid) {
+                in_x = mid;
+            } else {
+                out_x = mid;
+            }
+            if (in_x - out_x).abs() < 1e-9 * self.pop_max.max(1.0) {
+                break;
+            }
+        }
+        in_x
+    }
 }
 
 /// Returns the equilibrium nearest to the endpoint.
@@ -391,6 +600,7 @@ mod tests {
             flow: FlowModel::DiscreteBatch,
             max_steps: 50,
             convergence_tol: 1e-3,
+            turnover: 0.0,
         };
         let traj = integrate(&phase, &cfg, (50.0, 25.0));
         // The batch model should reach an endpoint in one to several steps.
@@ -453,6 +663,7 @@ mod tests {
                 },
                 max_steps: 20_000_000,
                 convergence_tol: 1e-4,
+                turnover: 0.0,
             };
             let traj = integrate(&phase, &cfg, init);
             let last = traj.history.last().unwrap();
@@ -483,5 +694,97 @@ mod tests {
             has_white && has_black,
             "basins of attraction for both endpoints should be observed"
         );
+    }
+
+    /// The capacity limits entry only: residents are never scaled away when the area is full.
+    #[test]
+    fn capacity_never_shrinks_residents() {
+        let lim = FlowLimits {
+            turnover: 0.0,
+            dt: 0.1,
+            w_max: 100.0,
+            b_max: 100.0,
+            capacity: Some(100.0),
+        };
+        // Full area, both groups want to grow: nobody moves.
+        let (w, b) = apply_flows(FlowState { w: 60.0, b: 40.0 }, 10.0, 10.0, lim);
+        assert_eq!((w, b), (60.0, 40.0));
+        // W leaves (rate -10 → 1 person per step); B may take the vacated dwelling only.
+        let (w, b) = apply_flows(FlowState { w: 60.0, b: 40.0 }, -10.0, 50.0, lim);
+        assert!((w - 59.0).abs() < 1e-12, "w={w}");
+        assert!((b - 41.0).abs() < 1e-12, "b={b}");
+    }
+
+    /// Turnover: vacated dwellings are shared in proportion to the desired entries.
+    #[test]
+    fn turnover_shares_vacancies_in_proportion() {
+        let lim = FlowLimits {
+            turnover: 0.02,
+            dt: 0.1,
+            w_max: 100.0,
+            b_max: 100.0,
+            capacity: Some(100.0),
+        };
+        // All white and full; whites only replace leavers (0.2), blacks want 0.2 as well.
+        let (w, b) = apply_flows(FlowState { w: 100.0, b: 0.0 }, 0.0, 2.0, lim);
+        assert!((w - 99.9).abs() < 1e-9, "w={w}");
+        assert!((b - 0.1).abs() < 1e-9, "b={b}");
+        assert!(w + b <= 100.0 + 1e-9);
+    }
+
+    /// Without capacity and turnover, the update equals the former clamp(W + dW dt, 0, N).
+    #[test]
+    fn no_capacity_no_turnover_is_the_plain_euler_step() {
+        let lim = FlowLimits {
+            turnover: 0.0,
+            dt: 0.1,
+            w_max: 100.0,
+            b_max: 50.0,
+            capacity: None,
+        };
+        let (w, b) = apply_flows(FlowState { w: 30.0, b: 49.0 }, -7.3, 25.0, lim);
+        assert_eq!(w, (30.0_f64 + -7.3 * 0.1).clamp(0.0, 100.0));
+        assert_eq!(b, 50.0);
+    }
+
+    /// Single-peaked curve: the target is the upper root of the parabola, or 0 below the lower root.
+    #[test]
+    fn target_on_a_parabola_matches_the_roots() {
+        let s = ToleranceSchedule::Linear {
+            r_max: 2.0,
+            pop_max: 100.0,
+        };
+        let g = SatisfactionGrid::new(&s, true);
+        // 2n(1 - n/100) = 32 → n = 20, 80.
+        assert!((g.target(32.0, 50.0) - 80.0).abs() < 1e-6);
+        assert!((g.target(32.0, 95.0) - 80.0).abs() < 1e-6);
+        assert_eq!(g.target(32.0, 10.0), 0.0);
+        assert_eq!(g.target(60.0, 50.0), 0.0);
+        assert_eq!(g.target(0.0, 10.0), 100.0);
+    }
+
+    /// Multi-peaked curve (the fig32 W schedule): the connected part of S that contains own decides.
+    #[test]
+    fn target_on_a_multi_peaked_curve() {
+        let s = ToleranceSchedule::PiecewiseLinear {
+            points: vec![(0.0, 20.0), (0.5, 20.0), (0.6, 80.0), (2.0, 100.0)],
+            pop_max: 100.0,
+        };
+        let g = SatisfactionGrid::new(&s, true);
+        // B_W(w) = 0 for w > 80 and 40 at w = 80: whites above 80 leave down to 80.
+        assert!((g.target(20.0, 97.0) - 80.0).abs() < 1e-3);
+        // Inside [~30, 80] at b = 20: entry up to 80.
+        assert!((g.target(20.0, 50.0) - 80.0).abs() < 1e-3);
+        // b = 13: B_W(w) = w(2 - 0.07w) for w < 20 (hump of 14.29 at w = 14.3, 12 at w = 20),
+        // then w(0.5 + (80 - w)/600) up to 40 at w = 80. S = [10, 18.571] ∪ [21.8.., 80].
+        let upper_hump = (2.0 + 0.36_f64.sqrt()) / 0.14;
+        assert!((g.target(13.0, 15.0) - upper_hump).abs() < 1e-3);
+        // In the gap between the two parts: exit down to the top of the lower part.
+        assert!((g.target(13.0, 20.0) - upper_hump).abs() < 1e-3);
+        assert!((g.target(13.0, 50.0) - 80.0).abs() < 1e-3);
+        // Below the lower part: everyone leaves.
+        assert_eq!(g.target(13.0, 5.0), 0.0);
+        // b = 45 exceeds the whole curve: everyone leaves.
+        assert_eq!(g.target(45.0, 50.0), 0.0);
     }
 }

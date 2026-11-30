@@ -54,7 +54,9 @@ impl<'a> ReactionCurve<'a> {
     }
 
     /// Numerically searches for the $W$ coordinate of the reaction curve's vertex (the parabola's maximum).
-    /// The vertex is unique for continuous schedules.
+    /// Returns the highest grid point; a reaction curve need not be single-peaked (e.g. the `fig32`
+    /// preset), so the dynamics no longer rely on it (see `dynamics::SatisfactionGrid`).
+    #[allow(dead_code)]
     pub fn peak(&self) -> (f64, f64) {
         let pop_max = self.schedule.pop_max();
         let n = 1000;

@@ -28,10 +28,10 @@
 
 ## 4. ティッピング動学（ティッピングモデル）
 
-BNM を住宅市場に応用してティッピングを調べます：投機的移動，非対称な流入/退出，結果の類型分類（in-tipping / out-tipping / both / neither — 典型的なホワイトフライト）．
+BNM を戸数の決まった住宅地に当てはめてティッピングを調べます：容量線 W+B=C 上の in-tipping 点・out-tipping 点・白の退出が止まる区間，空き家の有無を含む終状態，通常の住み替え・投機的な退出・流速の非対称・チャネリング．
 
 - ティッピングモデルの実行：[CLI — `tipping`](cli.ja.md#tipping-ティッピングモデル) を参照．
-- ティッピング類型の可視化：[可視化 — Tipping](visualization.ja.md#解析モデル可視化-bnm--tipping) を参照．
+- 容量線上のティッピングの可視化：[可視化 — Tipping](visualization.ja.md#解析モデル可視化-bnm--tipping) を参照．
 
 ## 次に読むもの
 

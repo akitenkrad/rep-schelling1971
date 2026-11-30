@@ -195,11 +195,42 @@ cargo run --release -- bnm-basin --preset fig19 --init-grid 30x30
 ### `tipping` (Tipping Model)
 
 ```bash
-# Tipping model (with speculation, asymmetry, and channeling)
-cargo run --release -- tipping --preset fig31 --init 100,15
-cargo run --release -- tipping --preset fig30a --speculation linear:alpha=0.3
-cargo run --release -- tipping --preset fig31 --asymmetry "w_in=0.5:w_out=2.0:b_in=1.0:b_out=1.0"
+# Tipping in an area of C dwellings (capacity line W + B = C)
+cargo run --release -- tipping --preset fig30_upper                 # turnover 0.02 (preset default)
+cargo run --release -- tipping --preset fig30_lower --init 85,15    # past the in-tipping point
+cargo run --release -- tipping --preset fig32 --turnover 0.02       # turnover overrides the preset
+cargo run --release -- tipping --preset fig31_middle --capacity 120 # capacity overrides the preset
+
+# Extensions (speculation, asymmetry, channeling) use the same capacity and turnover step
+cargo run --release -- tipping --preset fig30_upper --speculation linear:alpha=0.3
+cargo run --release -- tipping --preset fig31_middle --asymmetry "w_in=0.5:w_out=2.0:b_in=1.0:b_out=1.0"
 ```
+
+The tipping model is the bounded-neighborhood model applied to an area with a fixed number of dwellings $C$ (paper pp. 181–186).
+
+- `--capacity <C>`: number of dwellings (overrides the preset). With no capacity at all the dynamics are unconstrained and the capacity-line analysis uses $C = W_{\max}$. `--channeling c` (0..=1) shrinks the effective capacity to $C \times c$; the analysis and the end state use that effective capacity.
+- `--turnover <τ>`: share of residents who move away per unit time for reasons unrelated to the mix. Defaults to the preset's value (0.02 for `fig30_upper` / `fig30_lower`, 0 otherwise). `bnm` also takes `--turnover` (default 0).
+
+One step of the dynamics (continuous model, time step $dt$): each group has a target $a$ (the upper end of the part of its satisfied set that contains its current size, or, if it is not content, the largest content size below it); with $dW = k_W(a_W - W)$,
+
+- **exit** (always carried out): $e_W = (\max(0, -dW) + \tau W)\,dt$;
+- **desired entry**: $D_W = (\max(0, dW) + \tau W\,[dW \ge 0])\,dt$ — a group still willing to come in replaces its leavers;
+- **capacity**: if $D_W + D_B$ exceeds the vacancy $\max(0, C - W_1 - B_1)$, both entries are scaled down in proportion. Residents are never scaled away.
+
+Without a capacity and with $\tau = 0$ this is the BNM step unchanged.
+
+The capacity-line analysis scans the points $(C - b, b)$, $b \in (0, C]$ (within $W \le W_{\max}$, $b \le B_{\max}$): whites are content when $b \le B_W(C - b)$, blacks when $C - b \le W_B(\max(b, 1))$ (the first black is judged at $b = 1$). It reports:
+
+| Field | Meaning |
+|-------|---------|
+| `white_content_segments` / `black_content_segments` | Ranges of $b$ on the line where whites / blacks are content |
+| `in_tipping_point` | Start of the first black-content range (where the blacks' curve cuts the capacity line, p. 183) |
+| `encloses_all_white` | `in_tipping_point <= 1`: blacks come in from the first one (the blacks' curve "encloses the lower righthand point") |
+| `out_tipping_point` | Start of the first range where whites are not content (where the whites' curve falls below the capacity line) |
+| `evacuation_stops` | White-content ranges beyond the out-tipping point: levels where the white evacuation stops (Fig. 32) |
+| `minority_fills_capacity` | $B_{\max} \ge C$: blacks alone can fill the area (Fig. 30 vs. Fig. 31) |
+
+The end state of the trajectory is `all_white` / `all_black` / `mixed` / `empty` (a group below 0.5 counts as absent), with `vacant` $= C - W - B$ and `full` (`vacant < 0.5`).
 
 ### Presets
 
@@ -217,12 +248,15 @@ cargo run --release -- tipping --preset fig31 --asymmetry "w_in=0.5:w_out=2.0:b_
 | `s_shaped_cdf` | — (original) | Piecewise-linear (S-shaped CDF) | Not a figure of the paper |
 | `tolerant_minority` | — (original) | Unequal numbers + tolerant minority (B R_max = 4) | Not a figure of the paper |
 | `quota_b20` | — (original) | Strong quota (B pop_max = 20) | Not a figure of the paper |
-| `fig30a` | Fig. 30a | B extremely tolerant | In-tipping only |
-| `fig30b` | Fig. 30b | Same structure as Fig. 18 | Out-tipping only |
-| `fig31` | Fig. 31 | W intolerant + B tolerant | Both tipping (classic white flight) |
-| `fig32` | Fig. 32 | Affine intercept = 20, slope = 20 | No tipping |
+| `fig30_upper` | Fig. 30 (upper) | C = 100; W linear R_max = 2; B `piecewise:pop_max=100:points=0/0,2/60,10/90,200/100`; turnover 0.02; init (100, 0) | Blacks content from the first one; ends all black, full |
+| `fig30_lower` | Fig. 30 (lower) | C = 100; W linear R_max = 2; B linear R_max = 8; turnover 0.02; init (100, 0) | In-tipping point b = 12.5; stays all white (from (85, 15): all black) |
+| `fig31_middle` | Fig. 31 (middle) | C = 100; W linear R_max = 1; B linear R_max = 8, 50; init (80, 20) | Blacks content on b ∈ [15.25, 41.0]; ends all black, 50 vacant |
+| `fig31_lower` | Fig. 31 (lower) | C = 100; W linear R_max = 1; B `piecewise:pop_max=20:points=5/0,10/20`; init (85, 15) | Ends mixed near (72.4, 20.0), 7.6 vacant |
+| `fig32` | Fig. 32 | C = 100; W `piecewise:pop_max=100:points=0/20,0.5/20,0.6/80,2/100`; B as `fig30_upper`; init (97, 3) | White evacuation stops on b ∈ [20, 34.35]; mixed and full at (80, 20) (with `--turnover 0.02`: all black) |
 
 Presets marked "— (original)" are settings of this replication, not figures of the paper. Earlier versions named them `fig23`–`fig29`; those names no longer resolve.
+
+The paper gives no numbers for Figs. 30–32. The five tipping presets are constructed to match the paper's description of each panel; they are not read off the paper. The former `fig30a` / `fig30b` / `fig31` presets (no capacity) and their four-way classification (`in_tipping_only` / `out_tipping_only` / `both` / `neither`, not in the paper) have been removed.
 
 ### Manual schedule specification
 
@@ -262,7 +296,7 @@ results/{timestamp}_bnm/
 └── trajectory.csv               # (t, w, b)
 ```
 
-For basin analysis, a `basin.csv` is added; for tipping, a `tipping_classification.json` is added.
+For basin analysis, a `basin.csv` is added. For tipping, `capacity_line.csv` (columns `b, w, white_content, black_content`) and `tipping_analysis.json` (`capacity_line`: the capacity-line analysis; `end_state`: `kind`, `w`, `b`, `vacant`, `full`) are added. The former `tipping_classification.json` is no longer written.
 
 ### Visualization
 
@@ -270,8 +304,8 @@ For basin analysis, a `basin.csv` is added; for tipping, a `tipping_classificati
 # BNM (reaction curves, phase portrait, trajectory, basin)
 uv run schelling-tools visualize-bnm
 
-# Tipping (the above + tipping classification annotations)
-uv run schelling-tools visualize-tipping
+# Tipping: one phase-plane figure (capacity line, content ranges, tipping points, trajectory)
+uv run schelling-tools visualize-tipping <run dir>
 ```
 
 See [Visualization](visualization.md) for details and output interpretation.

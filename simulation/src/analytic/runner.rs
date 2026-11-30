@@ -1,7 +1,8 @@
 //! I/O orchestration invoked from the CLI.
 //!
-//! Core implementation of the `bnm` / `bnm-basin` subcommands. Generates tolerance-schedule CSV,
-//! reaction-curve CSV, equilibrium CSV, vector-field CSV, trajectory CSV, and basin-of-attraction CSV files.
+//! Core implementation of the `bnm` / `bnm-basin` / `tipping` subcommands. Generates tolerance-schedule CSV,
+//! reaction-curve CSV, equilibrium CSV, vector-field CSV, trajectory CSV, and basin-of-attraction CSV files,
+//! and for `tipping` the capacity-line CSV and `tipping_analysis.json`.
 
 use std::fs;
 use std::fs::File;
@@ -15,7 +16,10 @@ use super::dynamics::{
     basin_of_attraction_observed, integrate_observed, BasinSample, DynamicsConfig,
 };
 use super::phase::{Equilibrium, EquilibriumKind, PhaseConfig, Stability, ViabilityRegion};
-use super::tipping::{classify_tipping, FlowAsymmetry, Speculation, TippingConfig, TippingType};
+use super::tipping::{
+    analysis_capacity, analyze_capacity_line, end_state, sample_capacity_line,
+    CapacityLineAnalysis, EndKind, FlowAsymmetry, Speculation, TippingAnalysis, TippingConfig,
+};
 
 // ---------------------------------------------------------------------------
 // config.json (for bnm)
@@ -280,6 +284,7 @@ pub fn cmd_bnm(args: BnmRunArgs, scratch: bool) {
         args.phase.b_schedule.label(),
         args.phase.capacity
     );
+    println!("Turnover: {}", args.dynamics.turnover);
     println!("Initial values: W₀={}, B₀={}", args.init.0, args.init.1);
     println!("Output: {}", run.dir().display());
     println!("---------------------------------------");
@@ -369,13 +374,54 @@ pub struct TippingRunArgs {
     pub output_base: String,
 }
 
-fn tipping_type_label(t: TippingType) -> &'static str {
-    match t {
-        TippingType::InTippingOnly => "in_tipping_only",
-        TippingType::OutTippingOnly => "out_tipping_only",
-        TippingType::Both => "both",
-        TippingType::Neither => "neither",
+fn end_kind_label(k: EndKind) -> &'static str {
+    match k {
+        EndKind::AllWhite => "all_white",
+        EndKind::AllBlack => "all_black",
+        EndKind::Mixed => "mixed",
+        EndKind::Empty => "empty",
     }
+}
+
+fn format_segments(segs: &[(f64, f64)]) -> String {
+    if segs.is_empty() {
+        return "none".to_string();
+    }
+    segs.iter()
+        .map(|(a, b)| format!("[{:.2}, {:.2}]", a, b))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn format_point(p: Option<f64>) -> String {
+    p.map(|v| format!("{:.2}", v))
+        .unwrap_or_else(|| "none".to_string())
+}
+
+fn print_capacity_line(a: &CapacityLineAnalysis) {
+    println!(
+        "Capacity line W+B={} (b = number of B on the line):",
+        a.capacity
+    );
+    println!(
+        "  W content on b ∈ {}",
+        format_segments(&a.white_content_segments)
+    );
+    println!(
+        "  B content on b ∈ {}",
+        format_segments(&a.black_content_segments)
+    );
+    println!(
+        "  in-tipping point: {} (encloses all-W point: {})",
+        format_point(a.in_tipping_point),
+        a.encloses_all_white
+    );
+    println!(
+        "  out-tipping point: {} | evacuation stops: {}",
+        format_point(a.out_tipping_point),
+        format_segments(&a.evacuation_stops)
+    );
+    println!("  B alone can fill the area: {}", a.minority_fills_capacity);
 }
 
 pub fn cmd_tipping(args: TippingRunArgs, scratch: bool) {
@@ -389,6 +435,13 @@ pub fn cmd_tipping(args: TippingRunArgs, scratch: bool) {
 
     println!("=== Schelling Tipping Model ===");
     println!("Preset: {:?}", args.preset_name);
+    println!(
+        "W: {} | B: {} | capacity: {:?} | turnover: {}",
+        args.tipping.phase.w_schedule.label(),
+        args.tipping.phase.b_schedule.label(),
+        args.tipping.phase.capacity,
+        args.tipping.dynamics.turnover
+    );
     println!("Initial values: W₀={}, B₀={}", args.init.0, args.init.1);
     println!("Output: {}", run.dir().display());
     println!("---------------------------------------");
@@ -396,13 +449,15 @@ pub fn cmd_tipping(args: TippingRunArgs, scratch: bool) {
     // Output shared artifacts.
     let _eqs = dump_phase_artifacts(&args.tipping.phase, &output_dir);
 
-    // Classify the tipping type.
-    let classification = classify_tipping(&args.tipping.phase);
-    println!(
-        "Tipping class: {} (stable all-A={}, stable mixed={})",
-        tipping_type_label(classification.tipping_type),
-        classification.all_a_stable,
-        classification.mixed_stable_exists,
+    // Capacity-line analysis on the capacity the dynamics actually sees (after channeling;
+    // W_max when there is no capacity).
+    let effective = args.tipping.effective_phase();
+    let capacity = analysis_capacity(&effective);
+    let capacity_line = analyze_capacity_line(&effective, capacity);
+    print_capacity_line(&capacity_line);
+    write_csv(
+        &format!("{}/capacity_line.csv", output_dir),
+        &sample_capacity_line(&effective, capacity, 1000),
     );
 
     // Compute the trajectory. The unit is one integration step, as in BNM (and is unbounded for the same reason).
@@ -420,17 +475,16 @@ pub fn cmd_tipping(args: TippingRunArgs, scratch: bool) {
         .collect();
     write_csv(&format!("{}/trajectory.csv", output_dir), &traj_rows);
 
-    // Classification summary.
+    let last = traj.history.last().unwrap();
+    let end = end_state(last.w, last.b, capacity);
     write_json(
-        &format!("{}/tipping_classification.json", output_dir),
-        &serde_json::json!({
-            "type": tipping_type_label(classification.tipping_type),
-            "all_a_stable": classification.all_a_stable,
-            "mixed_stable_exists": classification.mixed_stable_exists,
-        }),
+        &format!("{}/tipping_analysis.json", output_dir),
+        &TippingAnalysis {
+            capacity_line,
+            end_state: end,
+        },
     );
 
-    let last = traj.history.last().unwrap();
     println!(
         "Trajectory: {} steps | Converged: {} | Endpoint: ({:.2}, {:.2})",
         traj.history.len() - 1,
@@ -439,15 +493,13 @@ pub fn cmd_tipping(args: TippingRunArgs, scratch: bool) {
         last.b
     );
     println!(
-        "  → Attractor: {:?}",
-        traj.final_equilibrium
-            .map(|e| equilibrium_kind_label(e.kind))
+        "  → End state: {} | vacant: {:.2} | full: {}",
+        end_kind_label(end.kind),
+        end.vacant,
+        end.full
     );
-    println!("CSV → {}/{{...,trajectory}}.csv", output_dir);
-    println!(
-        "Classification → {}/tipping_classification.json",
-        output_dir
-    );
+    println!("CSV → {}/{{...,trajectory,capacity_line}}.csv", output_dir);
+    println!("Analysis → {}/tipping_analysis.json", output_dir);
     let dir = run.finish().expect("runvault: failed to finish run");
     println!("Config → {}/config.json", dir.display());
 }

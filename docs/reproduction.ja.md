@@ -55,12 +55,25 @@ uv run schelling-tools reproduce --skip-build
 | `s_shaped_cdf` | — (original) | 区分線形 (S字CDF) | 論文の図ではない |
 | `tolerant_minority` | — (original) | 不等数 + 少数派が寛容 (B R_max=4) | 論文の図ではない |
 | `quota_b20` | — (original) | 強いクオータ (B pop_max=20) | 論文の図ではない |
-| `fig30a_in_tipping_only` | Fig. 30a | B 極寛容 | in-tipping のみ |
-| `fig30b_out_tipping_only` | Fig. 30b | Fig.18 と同構造 | out-tipping のみ |
-| `fig31_both_tipping` | Fig. 31 | W 不寛容 + B 寛容 | 両ティッピング，all_black へ |
-| `fig32_neither_tipping` | Fig. 32 | アフィン intercept=20, slope=20 | ティッピングなし，混合へ |
+| `fig30_upper` | Fig. 30（上段） | C=100；W 直線型 R_max=2；B は寛容な裾を持つ分布（R は 200 まで）；住み替え 0.02 | B の反応曲線が満室の全 W の点を囲む（1 人目の B から入る）；全 B・満室で終わる |
+| `fig30_lower` | Fig. 30（下段） | C=100；W 直線型 R_max=2；B 直線型 R_max=8；住み替え 0.02 | in-tipping 点 b=12.5；(100, 0) からは全 W・満室のまま |
+| `fig31_middle` | Fig. 31（中段） | C=100；W 直線型 R_max=1；B 50 人・直線型 R_max=8 | 容量線上に W の満足区間なし；全 B・空き 50 で終わる |
+| `fig31_lower` | Fig. 31（下段） | C=100；W 直線型 R_max=1；B 20 人（5:1 未満は受け入れない） | (72.4, 20.0) 付近で混合・空き 7.6 で終わる |
+| `fig32` | Fig. 32 | C=100；W に許容限界 0 の 20 人（多峰の反応曲線）；B は `fig30_upper` と同じ | W の退出が b∈[20, 34.35] で止まる；(80, 20) で混合・満室 |
 
 「— (original)」の行は本再現の独自設定であり，論文の図ではありません．以前の版では `fig23`〜`fig29` と名付けていましたが，論文の同じ番号の図とは条件が異なるため改名しました．旧名はもう使えません．
+
+### ティッピング（Fig. 30〜32）
+
+論文のティッピングの節（pp.181–186）は，境界近隣モデルを住宅の戸数 $C$ が決まったエリアに当てはめたもので，Fig. 30〜32 はすべて容量線 $W + B = C$ と 2 本の反応曲線の位置関係で議論されています．**論文はこれらの図に数値を示していない**ため，5 つのティッピング用プリセットは各パネルの説明に合うように作った分布です（いずれも $C = 100$）．論文から読み取った値ではありません．
+
+ティッピングの実験は，容量線上の量を `tipping_analysis.json` で照合します．
+
+- in-tipping 点があるか（容量線上で B が満足する最初の区間の始点．B の反応曲線が容量線を切る点）
+- それが $b \le 1$ か（`encloses_all_white`．1 人目の B から入ってくる）
+- 軌道の終状態：`all_white` / `all_black` / `mixed` / `empty`，満室かどうか，空き戸数（±0.5）
+
+以前の 4 類型（`in_tipping_only` / `out_tipping_only` / `both` / `neither`）と，プリセット `fig30a` / `fig30b` / `fig31` は削除しました．この分類は論文に無く，旧プリセットには容量がありませんでした．
 
 ## 注記
 

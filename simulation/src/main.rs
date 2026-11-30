@@ -177,6 +177,11 @@ struct BnmArgs {
     #[arg(long)]
     capacity: Option<f64>,
 
+    /// Turnover rate τ: share of residents who move away per unit time for reasons unrelated to
+    /// the mix; vacated dwellings are offered to both groups. 0 keeps the plain BNM.
+    #[arg(long, default_value_t = 0.0)]
+    turnover: f64,
+
     /// Initial values "W,B". The preset's default_init is used when a preset is specified.
     #[arg(long)]
     init: Option<String>,
@@ -200,7 +205,7 @@ struct BnmArgs {
 
 #[derive(Parser, Debug)]
 struct TippingArgs {
-    /// Preset name (fig30a / fig30b / fig31 / fig32, etc.).
+    /// Preset name (fig30_upper / fig30_lower / fig31_middle / fig31_lower / fig32, or any BNM preset).
     #[arg(long)]
     preset: Option<String>,
 
@@ -210,8 +215,15 @@ struct TippingArgs {
     #[arg(long)]
     b_tolerance: Option<String>,
 
+    /// Number of dwellings C (capacity line W+B=C). Overrides the preset. Without any capacity the
+    /// dynamics are unconstrained and the capacity-line analysis uses C = W_max.
     #[arg(long)]
     capacity: Option<f64>,
+
+    /// Turnover rate τ (share of residents who move away per unit time). Defaults to the preset's
+    /// default_turnover (0 without a preset).
+    #[arg(long)]
+    turnover: Option<f64>,
 
     #[arg(long)]
     init: Option<String>,
@@ -408,14 +420,23 @@ fn parse_grid_string(s: &str) -> (usize, usize) {
     (n, m)
 }
 
-/// Builds a PhaseConfig, initial values, and a preset name from BnmArgs.
+/// Inputs resolved from a preset and the CLI overrides.
+struct ResolvedInputs {
+    preset_name: Option<String>,
+    phase: PhaseConfig,
+    init: (f64, f64),
+    /// The preset's default turnover (0 without a preset).
+    default_turnover: f64,
+}
+
+/// Builds a PhaseConfig, initial values, a preset name and the preset's default turnover from BnmArgs.
 fn build_bnm_inputs(
     preset: Option<String>,
     w_tol: Option<String>,
     b_tol: Option<String>,
     capacity: Option<f64>,
     init: Option<String>,
-) -> (Option<String>, PhaseConfig, (f64, f64)) {
+) -> ResolvedInputs {
     if let Some(name) = &preset {
         let p = analytic::preset::lookup(name).unwrap_or_else(|| {
             panic!(
@@ -437,7 +458,12 @@ fn build_bnm_inputs(
         let init = init
             .map(|s| parse_init_string(&s))
             .unwrap_or(p.default_init);
-        (Some(name.clone()), phase, init)
+        ResolvedInputs {
+            preset_name: Some(name.clone()),
+            phase,
+            init,
+            default_turnover: p.default_turnover,
+        }
     } else {
         let w_schedule =
             parse_tolerance_string(&w_tol.expect("--w-tolerance is required without --preset"));
@@ -449,7 +475,12 @@ fn build_bnm_inputs(
             capacity,
         };
         let init = init.map(|s| parse_init_string(&s)).unwrap_or((0.0, 0.0));
-        (None, phase, init)
+        ResolvedInputs {
+            preset_name: None,
+            phase,
+            init,
+            default_turnover: 0.0,
+        }
     }
 }
 
@@ -458,7 +489,12 @@ fn build_bnm_inputs(
 // ---------------------------------------------------------------------------
 
 fn cmd_bnm_dispatch(args: BnmArgs, scratch: bool) {
-    let (preset_name, phase, init) = build_bnm_inputs(
+    let ResolvedInputs {
+        preset_name,
+        phase,
+        init,
+        ..
+    } = build_bnm_inputs(
         args.preset,
         args.w_tolerance,
         args.b_tolerance,
@@ -469,6 +505,7 @@ fn cmd_bnm_dispatch(args: BnmArgs, scratch: bool) {
         flow: parse_flow_string(&args.flow),
         max_steps: args.max_steps,
         convergence_tol: args.convergence_tol,
+        turnover: args.turnover,
     };
     cmd_bnm(
         BnmRunArgs {
@@ -545,7 +582,12 @@ fn parse_asymmetry_string(s: &str) -> FlowAsymmetry {
 }
 
 fn cmd_tipping_dispatch(args: TippingArgs, scratch: bool) {
-    let (preset_name, phase, init) = build_bnm_inputs(
+    let ResolvedInputs {
+        preset_name,
+        phase,
+        init,
+        default_turnover,
+    } = build_bnm_inputs(
         args.preset,
         args.w_tolerance,
         args.b_tolerance,
@@ -556,6 +598,7 @@ fn cmd_tipping_dispatch(args: TippingArgs, scratch: bool) {
         flow: parse_flow_string(&args.flow),
         max_steps: args.max_steps,
         convergence_tol: args.convergence_tol,
+        turnover: args.turnover.unwrap_or(default_turnover),
     };
     let speculation = parse_speculation_string(&args.speculation);
     let asymmetry = args.asymmetry.map(|s| parse_asymmetry_string(&s));
@@ -578,7 +621,9 @@ fn cmd_tipping_dispatch(args: TippingArgs, scratch: bool) {
 }
 
 fn cmd_bnm_basin_dispatch(args: BnmBasinCliArgs, scratch: bool) {
-    let (preset_name, phase, _) = build_bnm_inputs(
+    let ResolvedInputs {
+        preset_name, phase, ..
+    } = build_bnm_inputs(
         args.preset,
         args.w_tolerance,
         args.b_tolerance,
@@ -589,6 +634,7 @@ fn cmd_bnm_basin_dispatch(args: BnmBasinCliArgs, scratch: bool) {
         flow: parse_flow_string(&args.flow),
         max_steps: args.max_steps,
         convergence_tol: args.convergence_tol,
+        turnover: 0.0,
     };
     let (n_w, n_b) = parse_grid_string(&args.init_grid);
     cmd_bnm_basin(
@@ -1266,5 +1312,57 @@ mod tests {
     #[should_panic(expected = "(linear / affine / piecewise)")]
     fn parse_unknown_kind_lists_supported_types() {
         parse_tolerance_string("logistic:pop_max=100");
+    }
+
+    /// `tipping` takes the preset's default turnover unless --turnover is given, and --capacity
+    /// overrides the preset's capacity.
+    #[test]
+    fn tipping_cli_turnover_and_capacity() {
+        let cli = Cli::parse_from([
+            "schelling",
+            "tipping",
+            "--preset",
+            "fig30_upper",
+            "--capacity",
+            "80",
+        ]);
+        let Some(Commands::Tipping(args)) = cli.command else {
+            panic!("expected tipping");
+        };
+        assert_eq!(args.turnover, None);
+        let r = build_bnm_inputs(args.preset, None, None, args.capacity, None);
+        assert_eq!(r.default_turnover, 0.02);
+        assert_eq!(r.phase.capacity, Some(80.0));
+        assert_eq!(r.init, (100.0, 0.0));
+
+        let cli = Cli::parse_from([
+            "schelling",
+            "tipping",
+            "--preset",
+            "fig32",
+            "--turnover",
+            "0.02",
+        ]);
+        let Some(Commands::Tipping(args)) = cli.command else {
+            panic!("expected tipping");
+        };
+        assert_eq!(args.turnover, Some(0.02));
+
+        let cli = Cli::parse_from([
+            "schelling",
+            "bnm",
+            "--preset",
+            "fig18",
+            "--turnover",
+            "0.01",
+        ]);
+        let Some(Commands::Bnm(args)) = cli.command else {
+            panic!("expected bnm");
+        };
+        assert_eq!(args.turnover, 0.01);
+        assert_eq!(
+            build_bnm_inputs(args.preset, None, None, None, None).default_turnover,
+            0.0
+        );
     }
 }

@@ -82,9 +82,11 @@ uv run schelling-tools visualize-sweep --sweep_dir "$(runvault path --experiment
 # BNM (反応曲線・位相図・軌跡・吸引域)
 uv run schelling-tools visualize-bnm
 
-# Tipping (上記 + ティッピング類型注釈)
-uv run schelling-tools visualize-tipping
+# Tipping: run ごとに位相平面を 1 枚
+uv run schelling-tools visualize-tipping <run dir>   # 省略時は直近の tipping run
 ```
+
+`visualize-tipping` は `tipping_analysis.json`・`capacity_line.csv`・反応曲線・`trajectory.csv` を読み，`tipping_phase_plane.png` を 1 枚出力します．同じ run の許容分布やベクトル場は `visualize-bnm --results_dir <run dir>` で描けます．
 
 ## show-experiment-settings
 
@@ -158,7 +160,7 @@ runvault の `metrics.csv` は 1 行 1 値の **long 形式**（`run_uid, step, 
 | `phase_portrait.png` | 反応曲線 + ベクトル場（quiver）+ 平衡点 | 各領域の流れ方向（流入/退出）と平衡点の位置関係 |
 | `trajectory.png` | 位相平面上の軌跡 | 初期点（★）から終点（●）への遷移経路．混合均衡へ収束するか端点へ吸い寄せられるか |
 | `basin_of_attraction.png` | 初期条件の収束先による色分け（bnm-basin のみ） | 各安定均衡の吸引域の広さ・境界の位置 |
-| `tipping_classification.png` | ティッピング類型注釈（tipping のみ） | `in_tipping_only` / `out_tipping_only` / `both` / `neither` の判定結果 |
+| `tipping_phase_plane.png` | 容量線上のティッピング（tipping のみ）：反応曲線，容量線 $W + B = C$（灰の破線），容量線に沿った W（青）/ B（赤）の満足区間の帯，in-tipping 点（▲）と out-tipping 点（▼），軌道と終点（★．空きがあれば «vacant N» と注記） | B の反応曲線が容量線を切る点（in-tipping），W の反応曲線が容量線を下回る点（out-tipping），W の退出が容量線上で止まるか（Fig. 32），軌道がどう終わるか |
 
 ### 典型的な結果の読み方
 
@@ -172,6 +174,10 @@ runvault の `metrics.csv` は 1 行 1 値の **long 形式**（`run_uid, step, 
 
 - **Fig.18 (直線型, 1:2 比)**: 端点 `(W_max, 0)` と `(0, B_max)` のみが安定．混合均衡 `(21.7, 34.0)` は不安定．「混合は静的には可能だが動的に維持できない」という Schelling の核心的命題に対応．
 - **Fig.19 (直線型, R_max=5, 100:100)**: 端点 2 つに加え対称混合均衡 `(80, 80)` が安定．非対称混合 `(25.4, 94.6)` と `(94.6, 25.4)` は不安定．初期 `(50, 50)` から `(80, 80)` へ滑らかに収束する軌跡が見られる．
-- **Fig.31 (両ティッピング)**: $W$ 不寛容 + $B$ 寛容で B 反応曲線の頂点が $W_{\max}$ を超える．初期 `(100, 15)` から all_black `(0, 50)` へ大きく曲がる軌跡（ホワイトフライト動学）が観察される．
-- **Fig.32 (ティッピングなし)**: 安定混合均衡が存在し，端点も安定．基本的にどの初期条件も最も近い安定均衡に収束する頑健な多相安定．
+- **Fig.30〜32 (ティッピング)**: 論文はこれらの図に数値を示していないため，プリセットは各パネルの説明に合うように作った分布である（C=100）．
+  - `fig30_upper`：B の帯が容量線全体を覆う（1 人目の B から入る）．住み替え 0.02 で，転出した W の後を B が埋め，b が out-tipping 点の 50 を越えると W が一斉に出て，全 B・満室で終わる．
+  - `fig30_lower`：in-tipping 点は b=12.5．(100, 0) からは全 W のまま，(85, 15) からは全 B へ傾く．
+  - `fig31_middle`：W の帯がまったく無い．B は 50 人しかおらずエリアを埋められないため，全 B・«vacant 50» で終わる．
+  - `fig31_lower`：B は 20 人だけ．W の退出は約 72 で止まり，混合・«vacant 7.6» で終わる．
+  - `fig32`：W の反応曲線が多峰．W の帯が b∈[20, 34.35] で再び現れ（W の退出がそこで止まる），(80, 20) で混合・満室のまま止まる．`--turnover 0.02` なら b が 34.35 を越えて全 B へ傾く．
 - **basin 解析の見方**: `bnm-basin` で得られる `basin_of_attraction.png` は，各色領域の面積比率がそのまま「ランダム初期化したときに各均衡へ落ちる確率」に対応．Fig.19 では混合均衡の basin が最大（≈ 70%）．

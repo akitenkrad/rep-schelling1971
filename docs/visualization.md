@@ -82,9 +82,11 @@ uv run schelling-tools visualize-sweep --sweep_dir "$(runvault path --experiment
 # BNM (reaction curves, phase portrait, trajectory, basin)
 uv run schelling-tools visualize-bnm
 
-# Tipping (the above + tipping classification annotations)
-uv run schelling-tools visualize-tipping
+# Tipping: one phase-plane figure per run
+uv run schelling-tools visualize-tipping <run dir>   # default: the latest tipping run
 ```
+
+`visualize-tipping` reads `tipping_analysis.json`, `capacity_line.csv`, the reaction curves and `trajectory.csv`, and writes a single `tipping_phase_plane.png`. For the tolerance schedules and the vector field of the same run, use `visualize-bnm --results_dir <run dir>`.
 
 ## `show-experiment-settings`
 
@@ -158,7 +160,7 @@ A CSV file recording the segregation metrics at each step.
 | `phase_portrait.png` | Reaction curves + vector field (quiver) + equilibria | Flow direction in each region (inflow/outflow) and the location of equilibria |
 | `trajectory.png` | Trajectory on the phase plane | Transition path from the initial point (★) to the endpoint (●). Whether it converges to a mixed equilibrium or is drawn to an endpoint |
 | `basin_of_attraction.png` | Color-coded by which equilibrium the initial condition converges to (bnm-basin only) | The size of each stable equilibrium's basin and the location of its boundary |
-| `tipping_classification.png` | Tipping classification annotation (tipping only) | The judgment of `in_tipping_only` / `out_tipping_only` / `both` / `neither` |
+| `tipping_phase_plane.png` | Tipping on the capacity line (tipping only): reaction curves, the capacity line $W + B = C$ (gray dashed), bands along the line where whites (blue) / blacks (red) are content, the in-tipping (▲) and out-tipping (▼) points, the trajectory and its end (★, annotated "vacant N" when dwellings are left empty) | Where the blacks' curve cuts the capacity line (in-tipping), where the whites' curve falls below it (out-tipping), whether the white evacuation stops on the line (Fig. 32), and how the trajectory ends |
 
 ### How to read typical results
 
@@ -172,6 +174,10 @@ A CSV file recording the segregation metrics at each step.
 
 - **Fig. 18 (linear, 1:2 ratio)**: only the endpoints `(W_max, 0)` and `(0, B_max)` are stable. The mixed equilibrium `(21.7, 34.0)` is unstable. This corresponds to Schelling's core proposition that "a mix is statically possible but cannot be maintained dynamically."
 - **Fig. 19 (linear, R_max = 5, 100:100)**: in addition to the two endpoints, the symmetric mixed equilibrium `(80, 80)` is stable. The asymmetric mixes `(25.4, 94.6)` and `(94.6, 25.4)` are unstable. A trajectory smoothly converging from the initial `(50, 50)` to `(80, 80)` is observed.
-- **Fig. 31 (both tipping)**: $W$ intolerant + $B$ tolerant makes the apex of the B reaction curve exceed $W_{\max}$. From the initial `(100, 15)`, a strongly curved trajectory toward all_black `(0, 50)` (white-flight dynamics) is observed.
-- **Fig. 32 (no tipping)**: a stable mixed equilibrium exists and the endpoints are also stable. Essentially any initial condition converges to the nearest stable equilibrium — robust multi-phase stability.
+- **Figs. 30–32 (tipping)**: the paper gives no numbers for these figures; the presets are constructed to match its description of each panel (C = 100).
+  - `fig30_upper`: the blacks' band covers the whole capacity line (blacks come in from the first one); with turnover 0.02 blacks replace leaving whites until b passes 50, the out-tipping point, after which the whites leave and the area ends all black and full.
+  - `fig30_lower`: the in-tipping point is b = 12.5. From (100, 0) the area stays all white; from (85, 15) it tips to all black.
+  - `fig31_middle`: there is no white band at all; the 50 blacks cannot fill the area, which ends all black with "vacant 50".
+  - `fig31_lower`: only 20 blacks; the whites stop leaving at about 72, ending mixed with "vacant 7.6".
+  - `fig32`: the whites' curve is multi-peaked; the white band reappears on b ∈ [20, 34.35] (the white evacuation stops there), so the area stays mixed and full at (80, 20). With `--turnover 0.02`, b passes 34.35 and it tips to all black.
 - **Reading the basin analysis**: the `basin_of_attraction.png` produced by `bnm-basin` has color-region area ratios that directly correspond to "the probability of falling into each equilibrium under random initialization." For Fig. 19, the mixed equilibrium has the largest basin (≈70%).

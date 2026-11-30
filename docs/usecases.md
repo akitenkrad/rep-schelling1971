@@ -28,10 +28,10 @@ Reduce the state to aggregate populations $(W, B)$, derive reaction curves from 
 
 ## 4. Tipping dynamics (Tipping Model)
 
-Apply the BNM to housing markets to study tipping: speculative moves, asymmetric in/out flows, and the classification of outcomes (in-tipping, out-tipping, both, neither — the classic white-flight pattern).
+Apply the BNM to a neighborhood with a fixed number of houses to study tipping: the in-tipping point, the out-tipping point and the stretches where white evacuation stops on the capacity line W+B=C, end states with or without vacancies, and normal turnover, speculative departure, asymmetric flows and channeling.
 
 - Run the tipping model: see [CLI — `tipping`](cli.md#tipping-tipping-model).
-- Visualize tipping classifications: see [Visualization — Tipping](visualization.md#analytic-model-visualization-bnm--tipping).
+- Visualize tipping on the capacity line: see [Visualization — Tipping](visualization.md#analytic-model-visualization-bnm--tipping).
 
 ## Where to go next
 

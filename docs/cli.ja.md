@@ -195,11 +195,42 @@ cargo run --release -- bnm-basin --preset fig19 --init-grid 30x30
 ### tipping（ティッピングモデル）
 
 ```bash
-# ティッピングモデル (投機・非対称・チャネリング込み)
-cargo run --release -- tipping --preset fig31 --init 100,15
-cargo run --release -- tipping --preset fig30a --speculation linear:alpha=0.3
-cargo run --release -- tipping --preset fig31 --asymmetry "w_in=0.5:w_out=2.0:b_in=1.0:b_out=1.0"
+# 戸数 C のエリアでのティッピング (容量線 W + B = C)
+cargo run --release -- tipping --preset fig30_upper                 # 住み替え 0.02 (プリセットの既定値)
+cargo run --release -- tipping --preset fig30_lower --init 85,15    # in-tipping 点を越えた初期値
+cargo run --release -- tipping --preset fig32 --turnover 0.02       # 住み替え率をプリセットより優先
+cargo run --release -- tipping --preset fig31_middle --capacity 120 # 戸数をプリセットより優先
+
+# 拡張 (投機・非対称・チャネリング) も同じ容量・住み替えの処理を使う
+cargo run --release -- tipping --preset fig30_upper --speculation linear:alpha=0.3
+cargo run --release -- tipping --preset fig31_middle --asymmetry "w_in=0.5:w_out=2.0:b_in=1.0:b_out=1.0"
 ```
+
+ティッピングモデルは，境界近隣モデルを住宅の戸数 $C$ が決まったエリアに当てはめたものです（論文 pp.181–186）．
+
+- `--capacity <C>`：戸数（プリセットより優先）．容量がまったく無い場合，動学は制約なしで，容量線の解析は $C = W_{\max}$ を使います．`--channeling c`（0〜1）は実効容量を $C \times c$ に縮め，解析と終状態もこの実効容量で行います．
+- `--turnover <τ>`：構成とは無関係な理由で単位時間あたりに転出する住民の割合．既定はプリセットの値（`fig30_upper` / `fig30_lower` は 0.02，それ以外は 0）．`bnm` も `--turnover` を受け付けます（既定 0）．
+
+動学の 1 ステップ（連続モデル，刻み $dt$）：各集団の目標 $a$ は，満足集合のうち現在の人数を含む連結区間の上端（満足していなければ，それより下で満足する最大の人数）です．$dW = k_W(a_W - W)$ として，
+
+- **退出**（容量に関係なく実行）：$e_W = (\max(0, -dW) + \tau W)\,dt$
+- **流入の希望**：$D_W = (\max(0, dW) + \tau W\,[dW \ge 0])\,dt$．まだ入りたい集団は転出者の分を補充します．
+- **容量**：$D_W + D_B$ が空き $\max(0, C - W_1 - B_1)$ を超えれば，両方の流入を同じ比率で縮めます．既存の住民は縮めません．
+
+容量なし・$\tau = 0$ なら，境界近隣モデルの 1 ステップと変わりません．
+
+容量線の解析は，点 $(C - b, b)$，$b \in (0, C]$（$W \le W_{\max}$，$b \le B_{\max}$ の範囲）を走査します．W が満足するのは $b \le B_W(C - b)$，B が満足するのは $C - b \le W_B(\max(b, 1))$ のときです（1 人目の B は $b = 1$ で判定）．出力は次のとおりです．
+
+| 項目 | 意味 |
+|---|---|
+| `white_content_segments` / `black_content_segments` | 容量線上で W / B が満足する $b$ の区間 |
+| `in_tipping_point` | B が満足する最初の区間の始点（B の反応曲線が容量線を切る点，p.183） |
+| `encloses_all_white` | `in_tipping_point <= 1`．1 人目の B から入ってくる（B の反応曲線が「右下の点を囲む」） |
+| `out_tipping_point` | W が満足しない最初の区間の始点（W の反応曲線が容量線を下回る点） |
+| `evacuation_stops` | out-tipping 点より後ろにある W の満足区間．W の退出が止まる水準（Fig. 32） |
+| `minority_fills_capacity` | $B_{\max} \ge C$．B だけでエリアを埋められる（Fig. 30 と Fig. 31 の違い） |
+
+軌道の終状態は `all_white` / `all_black` / `mixed` / `empty`（0.5 人未満は 0 人とみなす）で，`vacant` $= C - W - B$ と `full`（`vacant < 0.5`）を併せて出します．
 
 ### プリセット
 
@@ -217,12 +248,15 @@ cargo run --release -- tipping --preset fig31 --asymmetry "w_in=0.5:w_out=2.0:b_
 | `s_shaped_cdf` | — (original) | 区分線形 (S字CDF) | 論文の図ではない |
 | `tolerant_minority` | — (original) | 不等数 + 少数派が寛容 (B R_max=4) | 論文の図ではない |
 | `quota_b20` | — (original) | 強いクオータ (B pop_max=20) | 論文の図ではない |
-| `fig30a` | Fig. 30a | B が極めて寛容 | in-tipping のみ |
-| `fig30b` | Fig. 30b | Fig.18 と同構造 | out-tipping のみ |
-| `fig31` | Fig. 31 | W 不寛容 + B 寛容 | 両ティッピング (典型ホワイトフライト) |
-| `fig32` | Fig. 32 | アフィン intercept=20, slope=20 | ティッピングなし |
+| `fig30_upper` | Fig. 30（上段） | C=100；W 直線型 R_max=2；B `piecewise:pop_max=100:points=0/0,2/60,10/90,200/100`；住み替え 0.02；初期値 (100, 0) | 1 人目の B から満足；全 B・満室で終わる |
+| `fig30_lower` | Fig. 30（下段） | C=100；W 直線型 R_max=2；B 直線型 R_max=8；住み替え 0.02；初期値 (100, 0) | in-tipping 点 b=12.5；全 W のまま（(85, 15) からは全 B） |
+| `fig31_middle` | Fig. 31（中段） | C=100；W 直線型 R_max=1；B 直線型 R_max=8，50 人；初期値 (80, 20) | B の満足区間 b∈[15.25, 41.0]；全 B・空き 50 で終わる |
+| `fig31_lower` | Fig. 31（下段） | C=100；W 直線型 R_max=1；B `piecewise:pop_max=20:points=5/0,10/20`；初期値 (85, 15) | (72.4, 20.0) 付近で混合・空き 7.6 |
+| `fig32` | Fig. 32 | C=100；W `piecewise:pop_max=100:points=0/20,0.5/20,0.6/80,2/100`；B は `fig30_upper` と同じ；初期値 (97, 3) | W の退出が b∈[20, 34.35] で止まる；(80, 20) で混合・満室（`--turnover 0.02` なら全 B） |
 
 「— (original)」のプリセットは本再現の独自設定であり，論文の図ではありません．以前の版では `fig23`〜`fig29` と名付けていましたが，旧名はもう使えません．
+
+論文は Fig. 30〜32 に数値を示していません．5 つのティッピング用プリセットは，各パネルの説明に合うように作った分布であり，論文から読み取った値ではありません．以前の `fig30a` / `fig30b` / `fig31`（容量なし）と，その 4 類型（`in_tipping_only` / `out_tipping_only` / `both` / `neither`．論文に無い分類）は削除しました．
 
 ### スケジュール手動指定
 
@@ -262,7 +296,7 @@ results/{timestamp}_bnm/
 └── trajectory.csv               # (t, w, b)
 ```
 
-吸引域解析時は `basin.csv` が，ティッピング時は `tipping_classification.json` が追加されます．
+吸引域解析時は `basin.csv` が追加されます．ティッピング時は `capacity_line.csv`（列 `b, w, white_content, black_content`）と `tipping_analysis.json`（`capacity_line`：容量線の解析，`end_state`：`kind`，`w`，`b`，`vacant`，`full`）が追加されます．以前の `tipping_classification.json` は出力しません．
 
 ### 可視化
 
@@ -270,8 +304,8 @@ results/{timestamp}_bnm/
 # BNM (反応曲線・位相図・軌跡・吸引域)
 uv run schelling-tools visualize-bnm
 
-# Tipping (上記 + ティッピング類型注釈)
-uv run schelling-tools visualize-tipping
+# Tipping: 位相平面 1 枚 (容量線・満足区間・ティッピング点・軌道)
+uv run schelling-tools visualize-tipping <run dir>
 ```
 
 詳細と出力の解釈は [可視化](visualization.ja.md) を参照してください．

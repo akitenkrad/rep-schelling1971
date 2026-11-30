@@ -178,11 +178,16 @@ class AnalyticExperiment:
     model: str  # "bnm" / "tipping"
     preset: str
     init: tuple[float, float] | None = None
-    # Expected values: list of equilibrium (type, stability) pairs and optional tipping type.
+    # Expected values: list of equilibrium (type, stability) pairs.
     expected_equilibria: list[tuple[str, str]] | None = None  # [("all_a","stable"), ...]
-    expected_tipping_type: str | None = None  # "in_tipping_only", etc.
-    # Expected convergence destination (trajectory).
+    # Expected convergence destination (trajectory, BNM).
     expected_converged_kind: str | None = None
+    # Tipping (capacity-line analysis, tipping_analysis.json). None = not checked.
+    expected_in_tipping: bool | None = None  # whether an in-tipping point exists
+    expected_encloses: bool | None = None  # blacks come in from the first one
+    expected_end_kind: str | None = None  # all_white / all_black / mixed / empty
+    expected_full: bool | None = None
+    expected_vacant: float | None = None  # compared within ±0.5
 
 
 def analytic_experiments() -> list[AnalyticExperiment]:
@@ -323,41 +328,64 @@ def analytic_experiments() -> list[AnalyticExperiment]:
             preset="quota_b20",
             init=(60.0, 10.0),
         ),
+        # Figs. 30-32: the paper gives no numbers; the presets are constructed to match the
+        # description of each panel (C = 100). Checked on the capacity line W + B = C.
         AnalyticExperiment(
-            key="fig30a_in_tipping_only",
-            figure="Fig. 30a",
-            description="In-tipping only. The B response curve covers the all-A point.",
+            key="fig30_upper",
+            figure="Fig. 30 (upper)",
+            description="Blacks' curve encloses the full all-white point; with turnover 0.02 the area tips to all black.",
             model="tipping",
-            preset="fig30a",
-            expected_tipping_type="in_tipping_only",
+            preset="fig30_upper",
+            expected_in_tipping=True,
+            expected_encloses=True,
+            expected_end_kind="all_black",
+            expected_full=True,
         ),
         AnalyticExperiment(
-            key="fig30b_out_tipping_only",
-            figure="Fig. 30b",
-            description="Out-tipping only (same structure as Fig.18).",
+            key="fig30_lower",
+            figure="Fig. 30 (lower)",
+            description="In-tipping point b = 12.5: a full all-white area stays all white without a disturbance.",
             model="tipping",
-            preset="fig30b",
-            expected_tipping_type="out_tipping_only",
+            preset="fig30_lower",
+            expected_in_tipping=True,
+            expected_encloses=False,
+            expected_end_kind="all_white",
+            expected_full=True,
         ),
         AnalyticExperiment(
-            key="fig31_both_tipping",
-            figure="Fig. 31",
-            description="In-tipping + out-tipping (typical white flight).",
+            key="fig31_middle",
+            figure="Fig. 31 (middle)",
+            description="Blacks (50) cannot fill the area: the whites leave and it ends all black, half empty.",
             model="tipping",
-            preset="fig31",
-            init=(100.0, 15.0),
-            expected_tipping_type="both",
-            expected_converged_kind="all_b",
+            preset="fig31_middle",
+            expected_in_tipping=True,
+            expected_encloses=False,
+            expected_end_kind="all_black",
+            expected_full=False,
+            expected_vacant=50.0,
         ),
         AnalyticExperiment(
-            key="fig32_neither_tipping",
+            key="fig31_lower",
+            figure="Fig. 31 (lower)",
+            description="Only 20 blacks: the white exit stops and the area stays mixed with vacancies.",
+            model="tipping",
+            preset="fig31_lower",
+            expected_in_tipping=True,
+            expected_encloses=False,
+            expected_end_kind="mixed",
+            expected_full=False,
+            expected_vacant=7.6,
+        ),
+        AnalyticExperiment(
+            key="fig32",
             figure="Fig. 32",
-            description="No tipping (robust multistability).",
+            description="The white evacuation stops on b in [20, 34.35]: mixed and full at (80, 20) without turnover.",
             model="tipping",
             preset="fig32",
-            init=(60.0, 60.0),
-            expected_tipping_type="neither",
-            expected_converged_kind="mixed",
+            expected_in_tipping=True,
+            expected_encloses=True,
+            expected_end_kind="mixed",
+            expected_full=True,
         ),
     ]
 
@@ -497,6 +525,26 @@ def run_experiment(exp: Experiment, seeds: list[int], base_dir: Path) -> dict:
     }
 
 
+def _match_tipping(exp: AnalyticExperiment, analysis: dict | None) -> bool | None:
+    """Compare tipping_analysis.json with the expected capacity-line facts and end state."""
+    checks = []
+    if analysis is None:
+        return False
+    line = analysis["capacity_line"]
+    end = analysis["end_state"]
+    if exp.expected_in_tipping is not None:
+        checks.append((line["in_tipping_point"] is not None) == exp.expected_in_tipping)
+    if exp.expected_encloses is not None:
+        checks.append(line["encloses_all_white"] == exp.expected_encloses)
+    if exp.expected_end_kind is not None:
+        checks.append(end["kind"] == exp.expected_end_kind)
+    if exp.expected_full is not None:
+        checks.append(end["full"] == exp.expected_full)
+    if exp.expected_vacant is not None:
+        checks.append(abs(end["vacant"] - exp.expected_vacant) <= 0.5)
+    return all(checks) if checks else None
+
+
 def run_analytic_experiment(exp: AnalyticExperiment, base_dir: Path) -> dict:
     """Run one analytic model experiment (BNM or Tipping)."""
     exp_dir = base_dir / exp.key
@@ -547,12 +595,12 @@ def run_analytic_experiment(exp: AnalyticExperiment, base_dir: Path) -> dict:
                 "n_steps": len(rows) - 1,
             }
 
-    # tipping_classification.json
-    cls_path = csv_dir / "tipping_classification.json"
-    classification = None
-    if cls_path.exists():
-        with cls_path.open() as f:
-            classification = json.load(f)
+    # tipping_analysis.json (capacity-line analysis + end state; tipping only)
+    analysis_path = csv_dir / "tipping_analysis.json"
+    tipping_analysis = None
+    if analysis_path.exists():
+        with analysis_path.open() as f:
+            tipping_analysis = json.load(f)
 
     # Compare with expected values.
     eq_kinds_observed = {(e["kind"], e["stability"]) for e in equilibria}
@@ -560,8 +608,8 @@ def run_analytic_experiment(exp: AnalyticExperiment, base_dir: Path) -> dict:
     if exp.expected_equilibria is not None:
         eq_match = all(tuple(p) in eq_kinds_observed for p in exp.expected_equilibria)
     tipping_match = None
-    if exp.expected_tipping_type is not None and classification is not None:
-        tipping_match = classification.get("type") == exp.expected_tipping_type
+    if exp.model == "tipping":
+        tipping_match = _match_tipping(exp, tipping_analysis)
     converged_match = None
     if exp.expected_converged_kind is not None and traj_final is not None:
         # Check whether the endpoint is near the expected equilibrium (5% threshold).
@@ -577,8 +625,12 @@ def run_analytic_experiment(exp: AnalyticExperiment, base_dir: Path) -> dict:
             converged_match = d < 0.05 * scale
 
     print(f"    equilibria: {len(equilibria)} total")
-    if classification is not None:
-        print(f"    tipping type: {classification.get('type')}")
+    if tipping_analysis is not None:
+        line = tipping_analysis["capacity_line"]
+        end = tipping_analysis["end_state"]
+        print(f"    capacity line C={line['capacity']:g}: in-tipping={line['in_tipping_point']} "
+              f"(encloses={line['encloses_all_white']}) out-tipping={line['out_tipping_point']}")
+        print(f"    end state: {end['kind']} vacant={end['vacant']:.2f} full={end['full']}")
     if traj_final is not None:
         print(f"    trajectory endpoint: ({traj_final['a']:.2f}, {traj_final['b']:.2f}) "
               f"({traj_final['n_steps']} steps)")
@@ -592,12 +644,18 @@ def run_analytic_experiment(exp: AnalyticExperiment, base_dir: Path) -> dict:
         "init": exp.init,
         "equilibria": equilibria,
         "trajectory_final": traj_final,
-        "classification": classification,
+        "tipping_analysis": tipping_analysis,
         "expected_equilibria": exp.expected_equilibria,
-        "expected_tipping_type": exp.expected_tipping_type,
+        "expected_tipping": {
+            "in_tipping": exp.expected_in_tipping,
+            "encloses": exp.expected_encloses,
+            "end_kind": exp.expected_end_kind,
+            "full": exp.expected_full,
+            "vacant": exp.expected_vacant,
+        } if exp.model == "tipping" else None,
         "expected_converged_kind": exp.expected_converged_kind,
         "match_equilibria": eq_match,
-        "match_tipping_type": tipping_match,
+        "match_tipping": tipping_match,
         "match_converged_kind": converged_match,
         "run_dir": str(run_dir.relative_to(PROJECT_ROOT)),
     }
@@ -695,15 +753,17 @@ def render_analytic_comparison(experiments: list[dict]) -> str:
     lines.append("=" * 90)
     lines.append("Analytic model (BNM + Tipping) reproduction results")
     lines.append("=" * 90)
-    lines.append(f"{'Figure':<10}{'Model':<10}{'Equilibria':<10}{'Type':<22}{'Trajectory':<12}")
+    lines.append(f"{'Figure':<18}{'Model':<10}{'Equilibria':<12}{'Tipping end state':<24}{'Trajectory':<12}")
     lines.append("-" * 90)
 
     for exp in experiments:
         n_eq = len(exp["equilibria"])
-        cls = exp["classification"]
-        cls_label = cls.get("type") if cls else "-"
-        if exp["expected_tipping_type"] is not None:
-            mark = "✓" if exp["match_tipping_type"] else "✗"
+        ta = exp.get("tipping_analysis")
+        cls_label = f"{ta['end_state']['kind']}" if ta else "-"
+        if ta and not ta["end_state"]["full"]:
+            cls_label += f" vac={ta['end_state']['vacant']:.1f}"
+        if exp.get("match_tipping") is not None:
+            mark = "✓" if exp["match_tipping"] else "✗"
             cls_label = f"{cls_label} {mark}"
 
         eq_label = f"{n_eq} total"
@@ -716,8 +776,8 @@ def render_analytic_comparison(experiments: list[dict]) -> str:
             mark = "✓" if exp["match_converged_kind"] else "✗"
             traj_label = f"{exp['expected_converged_kind']} {mark}"
 
-        lines.append(f"{exp['figure']:<10}{exp['model']:<10}"
-                     f"{eq_label:<10}{cls_label:<22}{traj_label:<12}")
+        lines.append(f"{exp['figure']:<18}{exp['model']:<10}"
+                     f"{eq_label:<12}{cls_label:<24}{traj_label:<12}")
 
     lines.append("=" * 90)
     return "\n".join(lines)

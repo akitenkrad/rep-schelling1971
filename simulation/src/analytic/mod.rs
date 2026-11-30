@@ -7,7 +7,7 @@
 //! - [`reaction`]    Reaction curves converting ratios to absolute counts.
 //! - [`phase`]       Phase-plane analysis: equilibrium search and stability assessment.
 //! - [`dynamics`]    Time-evolution engine (continuous Euler / discrete batch).
-//! - [`tipping`]     Tipping extensions (speculative exit, asymmetric flow rates, and type classification).
+//! - [`tipping`]     Tipping on the capacity line (in/out-tipping points, end states, turnover, speculative exit, asymmetric flow rates, channeling).
 //! - [`preset`]      Preset configurations based on the paper.
 //! - [`runner`]      I/O orchestration invoked from the CLI.
 
