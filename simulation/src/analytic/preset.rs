@@ -16,6 +16,10 @@ pub struct Preset {
 }
 
 /// Constructs a PhaseConfig from a preset name. Returns None for an unknown name.
+///
+/// `fig18`–`fig22` and `fig30a`–`fig32` follow the figures of the same number in the paper.
+/// The other presets (`quota_b30`, `asymmetric_tolerance`, ...) are original settings of this
+/// replication and are deliberately not named after a figure.
 pub fn lookup(name: &str) -> Option<Preset> {
     match name {
         "fig18" => Some(fig18()),
@@ -23,13 +27,13 @@ pub fn lookup(name: &str) -> Option<Preset> {
         "fig20" => Some(fig20()),
         "fig21" => Some(fig21()),
         "fig22" => Some(fig22()),
-        "fig23" => Some(fig23()),
-        "fig24" => Some(fig24()),
-        "fig25" => Some(fig25()),
-        "fig26" => Some(fig26()),
-        "fig27" => Some(fig27()),
-        "fig28" => Some(fig28()),
-        "fig29" => Some(fig29()),
+        "quota_b30" => Some(quota_b30()),
+        "asymmetric_tolerance" => Some(asymmetric_tolerance()),
+        "zero_tolerance_intercept" => Some(zero_tolerance_intercept()),
+        "capacity_120" => Some(capacity_120()),
+        "s_shaped_cdf" => Some(s_shaped_cdf()),
+        "tolerant_minority" => Some(tolerant_minority()),
+        "quota_b20" => Some(quota_b20()),
         "fig30a" => Some(fig30a()),
         "fig30b" => Some(fig30b()),
         "fig31" => Some(fig31()),
@@ -41,8 +45,22 @@ pub fn lookup(name: &str) -> Option<Preset> {
 /// List of known preset names.
 pub fn all_names() -> Vec<&'static str> {
     vec![
-        "fig18", "fig19", "fig20", "fig21", "fig22", "fig23", "fig24", "fig25", "fig26", "fig27",
-        "fig28", "fig29", "fig30a", "fig30b", "fig31", "fig32",
+        "fig18",
+        "fig19",
+        "fig20",
+        "fig21",
+        "fig22",
+        "quota_b30",
+        "asymmetric_tolerance",
+        "zero_tolerance_intercept",
+        "capacity_120",
+        "s_shaped_cdf",
+        "tolerant_minority",
+        "quota_b20",
+        "fig30a",
+        "fig30b",
+        "fig31",
+        "fig32",
     ]
 }
 
@@ -52,170 +70,128 @@ fn fig18() -> Preset {
         name: "fig18",
         description: "Fig.18: Linear schedules (R_max=2.0, W_max=100, B_max=50). Only two endpoint equilibria.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 50.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 50.0 },
             capacity: None,
         },
         default_init: (50.0, 25.0),
     }
 }
 
-/// Fig.19: Tolerant affine form with an intercept (equivalent to R_max=4)—three types of intersections (mixed + two endpoints).
+/// Fig.19: Tolerant linear schedules, equal numbers (R_max=5, W_max=B_max=100).
 ///
-/// To match the example on p.171 of the paper, which "raises the median tolerance ratio to 1.5,"
-/// use intercept_pop=20, slope=20, pop_max=100 (R_max=4).
-/// At the median (F=50), R = 30/20 = 1.5, consistent with the paper's description.
-/// The reaction curve $B_W(W) = W \cdot (80 - W) / 20$ has its peak at (40, 80),
-/// and the symmetric intersection is (60, 60), a point on both reaction curves.
+/// Median tolerance 2.5. The reaction curve $B_W(W) = 5W(1 - W/100)$ peaks at (50, 125)
+/// and the curves cross on the diagonal at (80, 80), a stable mixed equilibrium
+/// ($h'(80) = 1 - (-3)(-3) < 0$).
 fn fig19() -> Preset {
     Preset {
         name: "fig19",
-        description: "Fig.19: Tolerant schedules (intercept=20, slope=20, R_max=4). A mixed equilibrium appears at the midpoint 1.5.",
+        description: "Fig.19: Tolerant linear schedules (R_max=5, W_max=B_max=100). A stable mixed equilibrium at (80, 80).",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Affine {
-                intercept_pop: 20.0,
-                slope: 20.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Affine {
-                intercept_pop: 20.0,
-                slope: 20.0,
-                pop_max: 100.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 5.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 5.0, pop_max: 100.0 },
             capacity: None,
         },
-        default_init: (60.0, 60.0),
+        default_init: (50.0, 50.0),
     }
 }
 
-/// Fig.20: Gently sloped linear form (tolerant schedule). Expands R_max from 2 → 3
-/// and plots the reaction curve when everyone becomes more tolerant. The peak rises and the mixed region expands.
+/// Fig.20: The Fig.19 distribution (R_max=5) with numbers 2:1 (W_max=100, B_max=50).
 ///
-/// Corresponds to the example on pp.171-172 of the paper where "uniformly increasing tolerance raises
-/// the peak of the curve and creates room for stable mixing." Symmetric (W_max=B_max=100).
+/// No stable mixed equilibrium remains. One unstable crossing near (10.70, 47.76) is a correct
+/// result of the computation.
 fn fig20() -> Preset {
     Preset {
         name: "fig20",
-        description: "Fig.20: Shallow linear schedules (R_max=3, symmetric). Greater tolerance raises the peaks of the response curves.",
+        description: "Fig.20: The Fig.19 schedules (R_max=5) with numbers 2:1 (W_max=100, B_max=50). No stable mixed equilibrium.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 3.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 3.0,
-                pop_max: 100.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 5.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 5.0, pop_max: 50.0 },
             capacity: None,
         },
-        default_init: (50.0, 50.0),
+        default_init: (50.0, 25.0),
     }
 }
 
-/// Fig.21: Steeply sloped linear form (intolerant schedule). Narrows R_max from 2 → 1.
-/// The reaction-curve peak falls, stable mixing disappears, and only endpoint segregation remains.
+/// Fig.21: Less tolerant linear schedules, equal numbers (R_max=2, W_max=B_max=100).
 ///
-/// Corresponds to the example on pp.171-172 of the paper where "uniformly decreasing tolerance strengthens segregation." Symmetric.
+/// The curves cross at (50, 50), which is unstable; only the two endpoints are stable.
 fn fig21() -> Preset {
     Preset {
         name: "fig21",
-        description: "Fig.21: Steep linear schedules (R_max=1, symmetric). Greater intolerance lowers the peaks of the response curves.",
+        description: "Fig.21: Linear schedules (R_max=2, W_max=B_max=100). The mixed point (50, 50) is unstable.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 1.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 1.0,
-                pop_max: 100.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
             capacity: None,
         },
-        default_init: (50.0, 50.0),
+        // Start just off the unstable mixed point (50, 50) so the trajectory shows the departure.
+        default_init: (55.0, 45.0),
     }
 }
 
-/// Fig.22: Unequal numbers (W:B = 2:1). With the linear form, the curves do not intersect and stable mixing disappears.
+/// Fig.22: Fig.20 with W limited to its 40 most tolerant members.
+///
+/// Admitting only the 40 most tolerant W is the same as treating the other 60 as having
+/// tolerance 0 (paper p.174): F_W jumps to 60 at R=0, stays flat up to R=3, and the 40
+/// admitted W are uniform on [3, 5]. Then $R_W(w) = 5 - w/20$ for $w \in [0, 40]$ and 0 beyond,
+/// so W's reaction curve drops vertically at W=40, where it meets B's curve at (40, 40):
+/// a stable mixed equilibrium.
 fn fig22() -> Preset {
     Preset {
         name: "fig22",
-        description: "Fig.22: Unequal numbers (W=100, B=50) with nonintersecting curves. No mixed equilibrium.",
+        description: "Fig.22: Fig.20 with W limited to its 40 most tolerant members (60 W at R=0, 40 W uniform on [3, 5]; B: R_max=5, B_max=50). A stable mixed equilibrium near (40, 40).",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
+            w_schedule: ToleranceSchedule::PiecewiseLinear {
+                points: vec![(0.0, 60.0), (3.0, 60.0), (5.0, 100.0)],
                 pop_max: 100.0,
             },
             b_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
+                r_max: 5.0,
                 pop_max: 50.0,
             },
             capacity: None,
         },
-        default_init: (60.0, 30.0),
+        default_init: (30.0, 30.0),
     }
 }
 
-/// Fig.23: Entry-limit quota—the excess acts as "effectively zero-tolerance agents" and creates a mixed equilibrium.
-///
-/// Represents a large W:B population while restricting the B-side entry limit to 30.
-/// Simplified here by truncating the B schedule at pop_max=30.
-fn fig23() -> Preset {
+/// Not a figure of the paper. B-side entry limit truncated at pop_max=30.
+fn quota_b30() -> Preset {
     Preset {
-        name: "fig23",
-        description: "Fig.23: B-side entry limit of 30 (limiting numbers). The quota creates a mixed equilibrium.",
+        name: "quota_b30",
+        description: "Not a figure of the paper: B-side entry limit of 30 (limiting numbers). The quota creates a mixed equilibrium.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 30.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 30.0 },
             capacity: None,
         },
         default_init: (50.0, 15.0),
     }
 }
 
-/// Fig.24: Asymmetric tolerance—W is tolerant (R_max=2), while B is intolerant (R_max=1).
+/// Not a figure of the paper. Asymmetric tolerance—W is tolerant (R_max=2), while B is intolerant (R_max=1).
 /// The reaction curves become asymmetric, producing a mixed equilibrium biased toward the B side.
-///
-/// Corresponds to the generalization on pp.174-176 of the paper where "the two groups have different tolerance schedules."
-fn fig24() -> Preset {
+fn asymmetric_tolerance() -> Preset {
     Preset {
-        name: "fig24",
-        description:
-            "Fig.24: Asymmetric tolerance (W:R_max=2, B:R_max=1). The mixed equilibrium is skewed.",
+        name: "asymmetric_tolerance",
+        description: "Not a figure of the paper: asymmetric tolerance (W:R_max=2, B:R_max=1). The mixed equilibrium is skewed.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 1.0,
-                pop_max: 100.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 1.0, pop_max: 100.0 },
             capacity: None,
         },
         default_init: (50.0, 50.0),
     }
 }
 
-/// Fig.25: Affine form with an intercept (including zero-tolerance agents). With intercept_pop=10,
-/// the reaction curves represent the case where both groups contain "10 people who always want only their own group."
-///
-/// The presence of zero-tolerance agents increases outflow near the endpoints and narrows the mixed region (pp.176-178). Symmetric.
-fn fig25() -> Preset {
+/// Not a figure of the paper. Affine form with an intercept (including zero-tolerance agents).
+/// With intercept_pop=10, both groups contain "10 people who always want only their own group."
+/// Symmetric.
+fn zero_tolerance_intercept() -> Preset {
     Preset {
-        name: "fig25",
-        description: "Fig.25: Some agents have zero tolerance (intercept=10, slope=30). Outflow from the endpoints increases.",
+        name: "zero_tolerance_intercept",
+        description: "Not a figure of the paper: some agents have zero tolerance (intercept=10, slope=30). Outflow from the endpoints increases.",
         phase: PhaseConfig {
             w_schedule: ToleranceSchedule::Affine {
                 intercept_pop: 10.0,
@@ -233,56 +209,35 @@ fn fig25() -> Preset {
     }
 }
 
-/// Fig.26: With a capacity constraint (total neighborhood capacity C=120 < W_max+B_max=200).
-/// Entry competition occurs, with both groups competing for a full neighborhood. The mixed equilibrium lies on the capacity line.
-///
-/// Corresponds to the case on pp.178-180 of the paper where "the neighborhood has a physical capacity limit."
-fn fig26() -> Preset {
+/// Not a figure of the paper. Capacity constraint (total neighborhood capacity C=120 < W_max+B_max=200).
+/// Both groups compete for a full neighborhood; the mixed equilibrium lies on the capacity line.
+fn capacity_120() -> Preset {
     Preset {
-        name: "fig26",
-        description: "Fig.26: Capacity constraint C=120. Competition for entry places the mixed equilibrium on the capacity line.",
+        name: "capacity_120",
+        description: "Not a figure of the paper: capacity constraint C=120. Competition for entry places the mixed equilibrium on the capacity line.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
             capacity: Some(120.0),
         },
         default_init: (60.0, 50.0),
     }
 }
 
-/// Fig.27: Piecewise-linear schedule—a tolerance distribution that bends in the middle.
-/// Represents an "S-shaped" CDF in which most agents are concentrated near the moderate value (R≈1) and both tails are thin.
-///
-/// Corresponds to the generalization on pp.180-182 of the paper where "the tolerance distribution is nonuniform." Symmetric.
-fn fig27() -> Preset {
+/// Not a figure of the paper. Piecewise-linear schedule with an "S-shaped" CDF: most agents
+/// are concentrated near the moderate value (R≈1) and both tails are thin. Symmetric.
+fn s_shaped_cdf() -> Preset {
     Preset {
-        name: "fig27",
-        description: "Fig.27: Piecewise-linear schedules (S-shaped CDF, concentrated near the middle). Nonuniform tolerance distributions.",
+        name: "s_shaped_cdf",
+        description:
+            "Not a figure of the paper: piecewise-linear schedules (S-shaped CDF, concentrated near the middle). Nonuniform tolerance distributions.",
         phase: PhaseConfig {
             w_schedule: ToleranceSchedule::PiecewiseLinear {
-                points: vec![
-                    (0.0, 0.0),
-                    (0.5, 10.0),
-                    (1.0, 50.0),
-                    (1.5, 90.0),
-                    (2.0, 100.0),
-                ],
+                points: vec![(0.0, 0.0), (0.5, 10.0), (1.0, 50.0), (1.5, 90.0), (2.0, 100.0)],
                 pop_max: 100.0,
             },
             b_schedule: ToleranceSchedule::PiecewiseLinear {
-                points: vec![
-                    (0.0, 0.0),
-                    (0.5, 10.0),
-                    (1.0, 50.0),
-                    (1.5, 90.0),
-                    (2.0, 100.0),
-                ],
+                points: vec![(0.0, 0.0), (0.5, 10.0), (1.0, 50.0), (1.5, 90.0), (2.0, 100.0)],
                 pop_max: 100.0,
             },
             capacity: None,
@@ -291,46 +246,28 @@ fn fig27() -> Preset {
     }
 }
 
-/// Fig.28: Unequal numbers + tolerant schedule (W=100, B=50, R_max=4).
-/// Because the minority (B) is tolerant, the mixed equilibrium survives despite unequal numbers (in contrast to Fig.22).
-///
-/// Corresponds to the example on pp.182-184 of the paper where "minority tolerance mitigates segregation."
-fn fig28() -> Preset {
+/// Not a figure of the paper. Unequal numbers + tolerant minority (W=100 with R_max=2, B=50 with R_max=4).
+fn tolerant_minority() -> Preset {
     Preset {
-        name: "fig28",
-        description: "Fig.28: Unequal numbers (W=100, B=50) with tolerant B agents (R_max=4). Mixing persists.",
+        name: "tolerant_minority",
+        description: "Not a figure of the paper: unequal numbers (W=100, B=50) with tolerant B agents (R_max=4). Mixing persists.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 4.0,
-                pop_max: 50.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 4.0, pop_max: 50.0 },
             capacity: None,
         },
         default_init: (60.0, 25.0),
     }
 }
 
-/// Fig.29: A stricter entry-limit quota (B-side pop_max=20).
-/// A quota even stricter than Fig.23 fixes the mixed equilibrium in the low-B region.
-///
-/// Corresponds to the example on pp.184-186 of the paper where "tightening the quota lowers the mixed point."
-fn fig29() -> Preset {
+/// Not a figure of the paper. A stricter entry-limit quota than `quota_b30` (B-side pop_max=20).
+fn quota_b20() -> Preset {
     Preset {
-        name: "fig29",
-        description: "Fig.29: Strong quota (B pop_max=20). The mixed equilibrium is confined to the low-B region.",
+        name: "quota_b20",
+        description: "Not a figure of the paper: strong quota (B pop_max=20). The mixed equilibrium is confined to the low-B region.",
         phase: PhaseConfig {
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 20.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
+            b_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 20.0 },
             capacity: None,
         },
         default_init: (60.0, 10.0),
@@ -345,15 +282,9 @@ fn fig30a() -> Preset {
         description: "Fig.30a: In-tipping only. The B side is extremely tolerant, producing spontaneous inflow from the all-W state.",
         phase: PhaseConfig {
             // W follows the ordinary linear form.
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 2.0,
-                pop_max: 100.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 2.0, pop_max: 100.0 },
             // B is very tolerant (R_max=8) → B agents want to enter even with W at 100.
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 8.0,
-                pop_max: 50.0,
-            },
+            b_schedule: ToleranceSchedule::Linear { r_max: 8.0, pop_max: 50.0 },
             capacity: None,
         },
         default_init: (100.0, 0.0),
@@ -392,22 +323,17 @@ fn fig31() -> Preset {
         description: "Fig.31: In-tipping and out-tipping. A tolerant schedule whose B response curve covers the all-W point.",
         phase: PhaseConfig {
             // W is intolerant (R_max=1).
-            w_schedule: ToleranceSchedule::Linear {
-                r_max: 1.0,
-                pop_max: 100.0,
-            },
+            w_schedule: ToleranceSchedule::Linear { r_max: 1.0, pop_max: 100.0 },
             // B is extremely tolerant (R_max=12).
-            b_schedule: ToleranceSchedule::Linear {
-                r_max: 12.0,
-                pop_max: 50.0,
-            },
+            b_schedule: ToleranceSchedule::Linear { r_max: 12.0, pop_max: 50.0 },
             capacity: None,
         },
         default_init: (100.0, 5.0),
     }
 }
 
-/// Fig.32: Neither type. Same as Fig.19 (stable mixing + stable endpoints).
+/// Fig.32: Neither type (stable mixing + stable endpoints).
+/// Affine intercept_pop=20, slope=20 (the setting fig19 had before it was corrected to match the paper).
 fn fig32() -> Preset {
     Preset {
         name: "fig32",
@@ -432,6 +358,7 @@ fn fig32() -> Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analytic::phase::{Equilibrium, EquilibriumKind, Stability};
 
     /// Every preset in `all_names` can be resolved by `lookup`, and its name matches.
     #[test]
@@ -449,37 +376,202 @@ mod tests {
         assert!(lookup("fig99").is_none());
     }
 
-    /// The newly added tolerance-schedule variation presets (Fig.20-21/24-29)
-    /// have the expected schedule types and parameters.
+    /// The presets that are not figures of the paper keep their former parameters under
+    /// their new names, and the former `fig23`–`fig29` names no longer resolve.
     #[test]
     fn schedule_variant_presets_have_expected_shape() {
-        // Fig.20: Gentle slope (R_max=3).
-        match lookup("fig20").unwrap().phase.w_schedule {
-            ToleranceSchedule::Linear { r_max, .. } => assert_eq!(r_max, 3.0),
-            _ => panic!("fig20 should use Linear schedules"),
+        for old in [
+            "fig23", "fig24", "fig25", "fig26", "fig27", "fig28", "fig29",
+        ] {
+            assert!(lookup(old).is_none(), "{old} must not resolve any more");
+            assert!(!all_names().contains(&old));
         }
-        // Fig.21: Steep slope (R_max=1).
-        match lookup("fig21").unwrap().phase.w_schedule {
-            ToleranceSchedule::Linear { r_max, .. } => assert_eq!(r_max, 1.0),
-            _ => panic!("fig21 should use Linear schedules"),
+        for name in [
+            "quota_b30",
+            "asymmetric_tolerance",
+            "zero_tolerance_intercept",
+            "capacity_120",
+            "s_shaped_cdf",
+            "tolerant_minority",
+            "quota_b20",
+        ] {
+            let p = lookup(name).unwrap();
+            assert!(
+                p.description.starts_with("Not a figure of the paper:"),
+                "{name}: {}",
+                p.description
+            );
+            assert!(!p.description.contains("Fig."), "{name}: {}", p.description);
         }
-        // Fig.24: Asymmetric (W R_max=2, B R_max=1).
-        let f24 = lookup("fig24").unwrap();
+        // quota_b30: B pop_max=30.
+        let q30 = lookup("quota_b30").unwrap();
         assert!(matches!(
-            (f24.phase.w_schedule, f24.phase.b_schedule),
+            q30.phase.w_schedule,
+            ToleranceSchedule::Linear {
+                r_max: 2.0,
+                pop_max: 100.0
+            }
+        ));
+        assert!(matches!(
+            q30.phase.b_schedule,
+            ToleranceSchedule::Linear {
+                r_max: 2.0,
+                pop_max: 30.0
+            }
+        ));
+        // asymmetric_tolerance: W R_max=2, B R_max=1.
+        let asym = lookup("asymmetric_tolerance").unwrap();
+        assert!(matches!(
+            (asym.phase.w_schedule, asym.phase.b_schedule),
             (
                 ToleranceSchedule::Linear { r_max: 2.0, .. },
                 ToleranceSchedule::Linear { r_max: 1.0, .. }
             )
         ));
-        // Fig.26: With a capacity constraint.
-        assert_eq!(lookup("fig26").unwrap().phase.capacity, Some(120.0));
-        // Fig.27: Piecewise linear.
+        // zero_tolerance_intercept: affine intercept=10, slope=30.
         assert!(matches!(
-            lookup("fig27").unwrap().phase.w_schedule,
-            ToleranceSchedule::PiecewiseLinear { .. }
+            lookup("zero_tolerance_intercept").unwrap().phase.w_schedule,
+            ToleranceSchedule::Affine {
+                intercept_pop: 10.0,
+                slope: 30.0,
+                pop_max: 100.0
+            }
         ));
-        // Fig.29: Strict quota (B pop_max=20).
-        assert_eq!(lookup("fig29").unwrap().phase.b_schedule.pop_max(), 20.0);
+        // capacity_120: capacity constraint.
+        assert_eq!(lookup("capacity_120").unwrap().phase.capacity, Some(120.0));
+        // s_shaped_cdf: piecewise linear with five points.
+        match lookup("s_shaped_cdf").unwrap().phase.w_schedule {
+            ToleranceSchedule::PiecewiseLinear { points, .. } => assert_eq!(points.len(), 5),
+            _ => panic!("s_shaped_cdf should use PiecewiseLinear schedules"),
+        }
+        // tolerant_minority: B R_max=4, pop_max=50.
+        assert!(matches!(
+            lookup("tolerant_minority").unwrap().phase.b_schedule,
+            ToleranceSchedule::Linear {
+                r_max: 4.0,
+                pop_max: 50.0
+            }
+        ));
+        // quota_b20: strict quota (B pop_max=20).
+        assert_eq!(
+            lookup("quota_b20").unwrap().phase.b_schedule.pop_max(),
+            20.0
+        );
+    }
+
+    /// fig18–fig22 carry the schedules of the figures of the same number in the paper.
+    #[test]
+    fn paper_figure_presets_match_the_paper() {
+        let lin = |r_max: f64, pop_max: f64| ToleranceSchedule::Linear { r_max, pop_max };
+        let cases = [
+            ("fig18", lin(2.0, 100.0), lin(2.0, 50.0)),
+            ("fig19", lin(5.0, 100.0), lin(5.0, 100.0)),
+            ("fig20", lin(5.0, 100.0), lin(5.0, 50.0)),
+            ("fig21", lin(2.0, 100.0), lin(2.0, 100.0)),
+            (
+                "fig22",
+                ToleranceSchedule::PiecewiseLinear {
+                    points: vec![(0.0, 60.0), (3.0, 60.0), (5.0, 100.0)],
+                    pop_max: 100.0,
+                },
+                lin(5.0, 50.0),
+            ),
+        ];
+        for (name, w, b) in cases {
+            let p = lookup(name).unwrap();
+            assert_eq!(p.phase.w_schedule, w, "{name} W");
+            assert_eq!(p.phase.b_schedule, b, "{name} B");
+            assert_eq!(p.phase.capacity, None, "{name} capacity");
+        }
+        assert_eq!(lookup("fig19").unwrap().default_init, (50.0, 50.0));
+    }
+
+    /// Fig.22 W schedule: R_W(w) = 5 - w/20 on [0, 40] and 0 beyond.
+    #[test]
+    fn fig22_white_marginal_tolerance() {
+        let w = lookup("fig22").unwrap().phase.w_schedule;
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(close(w.marginal_tolerance(0.0), 5.0));
+        assert!(close(w.marginal_tolerance(20.0), 4.0));
+        assert!(close(w.marginal_tolerance(40.0), 3.0));
+        assert!(close(w.marginal_tolerance(41.0), 0.0));
+    }
+
+    fn mixed(name: &str) -> Vec<Equilibrium> {
+        lookup(name)
+            .unwrap()
+            .phase
+            .equilibria()
+            .into_iter()
+            .filter(|e| e.kind == EquilibriumKind::Mixed)
+            .collect()
+    }
+
+    /// Fig.19: the symmetric crossing (80, 80) is a stable mixed equilibrium.
+    #[test]
+    fn fig19_mixed_80_80_is_stable() {
+        let m = mixed("fig19");
+        assert!(
+            m.iter().any(|e| (e.w - 80.0).abs() < 1e-3
+                && (e.b - 80.0).abs() < 1e-3
+                && e.stability == Stability::Stable),
+            "{m:?}"
+        );
+    }
+
+    /// Fig.20: no stable mixed equilibrium; one unstable crossing near (10.70, 47.76).
+    #[test]
+    fn fig20_has_no_stable_mixed() {
+        let m = mixed("fig20");
+        assert!(m.iter().all(|e| e.stability != Stability::Stable), "{m:?}");
+        assert!(
+            m.iter().any(|e| (e.w - 10.70).abs() < 0.01
+                && (e.b - 47.76).abs() < 0.01
+                && e.stability == Stability::Unstable),
+            "{m:?}"
+        );
+    }
+
+    /// Fig.21: the mixed point (50, 50) is unstable and nothing mixed is stable.
+    #[test]
+    fn fig21_mixed_50_50_is_unstable() {
+        let m = mixed("fig21");
+        assert!(
+            m.iter().any(|e| (e.w - 50.0).abs() < 1e-3
+                && (e.b - 50.0).abs() < 1e-3
+                && e.stability == Stability::Unstable),
+            "{m:?}"
+        );
+        assert!(m.iter().all(|e| e.stability != Stability::Stable), "{m:?}");
+    }
+
+    /// Fig.22: limiting W to its 40 most tolerant members yields a stable mixed
+    /// equilibrium at W = 40 (paper: near (40, 40)).
+    #[test]
+    fn fig22_has_stable_mixed_near_40_40() {
+        let m = mixed("fig22");
+        assert!(
+            m.iter().any(|e| (e.w - 40.0).abs() < 0.1
+                && (e.b - 40.0).abs() < 0.1
+                && e.stability == Stability::Stable),
+            "{m:?}"
+        );
+    }
+
+    /// From their default initial values, fig19 and fig22 settle at their stable mixed equilibria.
+    #[test]
+    fn fig19_and_fig22_converge_to_stable_mix() {
+        use crate::analytic::dynamics::{integrate, DynamicsConfig};
+        for (name, target) in [("fig19", (80.0, 80.0)), ("fig22", (40.0, 40.0))] {
+            let p = lookup(name).unwrap();
+            let r = integrate(&p.phase, &DynamicsConfig::default(), p.default_init);
+            let last = r.history.last().unwrap();
+            assert!(
+                (last.w - target.0).abs() < 0.1 && (last.b - target.1).abs() < 0.1,
+                "{name}: ({}, {})",
+                last.w,
+                last.b
+            );
+        }
     }
 }

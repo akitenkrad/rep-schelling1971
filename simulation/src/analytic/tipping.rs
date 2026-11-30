@@ -407,7 +407,7 @@ mod tests {
         }
     }
 
-    fn fig19_phase() -> PhaseConfig {
+    fn fig32_phase() -> PhaseConfig {
         PhaseConfig {
             w_schedule: ToleranceSchedule::Affine {
                 intercept_pop: 20.0,
@@ -433,10 +433,10 @@ mod tests {
         assert!(!cls.mixed_stable_exists);
     }
 
-    /// Fig.19: Stable all-W + stable mixing → neither type of tipping.
+    /// Fig.32 (affine intercept 20, slope 20): Stable all-W + stable mixing → neither type of tipping.
     #[test]
-    fn fig19_classifies_as_neither() {
-        let phase = fig19_phase();
+    fn fig32_classifies_as_neither() {
+        let phase = fig32_phase();
         let cls = classify_tipping(&phase);
         assert_eq!(cls.tipping_type, TippingType::Neither);
         assert!(cls.all_a_stable);

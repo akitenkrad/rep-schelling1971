@@ -48,7 +48,7 @@ pub struct DynamicsConfig {
     /// Do not compare against the one-step displacement $\|(\Delta W, \Delta B)\|_\infty$ itself.
     /// Because displacement is proportional to $dt$, reducing $dt$ makes it more likely to fall below the threshold,
     /// so **refining the time step would incorrectly make the system appear "converged"**
-    /// (for example, when running the degenerate fig20 case from $(68.67, 64.67)$, $dt = 0.1$
+    /// (for example, when running the degenerate symmetric linear $R_{\max} = 3$ case from $(68.67, 64.67)$, $dt = 0.1$
     /// correctly tips to the all-W endpoint, whereas $dt = 0.01$ was treated as converged after
     /// barely moving from the initial value). Using speed makes the criterion independent of $dt$.
     pub convergence_tol: f64,
@@ -426,7 +426,7 @@ mod tests {
     ///
     /// If convergence is judged by one-step displacement, the displacement's proportionality to $dt$
     /// causes smaller $dt$ values to be incorrectly classified as converged (refining the time step
-    /// makes the result worse). The degenerate case (equivalent to fig20, $R_{\max} = 3$) diverges slowly
+    /// makes the result worse). The degenerate case (symmetric linear, $R_{\max} = 3$) diverges slowly
     /// due to the cubic term and exposes this bug most clearly, so it is used as a regression test.
     #[test]
     fn convergence_verdict_is_independent_of_dt() {

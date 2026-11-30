@@ -44,25 +44,28 @@ uv run schelling-tools reproduce --skip-build
 | Key | Figure | Settings | Expected result |
 |-----|--------|----------|-----------------|
 | `fig18_linear_two_to_one` | Fig. 18 | Linear, 1:2 ratio | Two stable endpoints + unstable mix |
-| `fig19_steep_three_stable` | Fig. 19 | Steep slope (median = 1.5) | 3 stable equilibria, converges to mix |
-| `fig20_lenient_linear` | Fig. 20 | Lenient linear (R_max = 3, symmetric) | Reaction-curve peak rises |
-| `fig21_steep_linear` | Fig. 21 | Steep linear (R_max = 1, symmetric) | Reaction-curve peak falls |
-| `fig22_unequal_no_intersection` | Fig. 22 | Unequal numbers, curves do not intersect | No mixed equilibrium |
-| `fig23_limiting_numbers` | Fig. 23 | Entry-cap quota | Quota produces a mix |
-| `fig24_asymmetric_tolerance` | Fig. 24 | Asymmetric tolerance (W R_max = 2, B R_max = 1) | Off-center mixed equilibrium |
-| `fig25_zero_tolerance_intercept` | Fig. 25 | Affine with zero-tolerance intercept | Stronger endpoint outflow |
-| `fig26_capacity_constraint` | Fig. 26 | Capacity constraint C = 120 | Mixed equilibrium on the capacity line |
-| `fig27_piecewise_schedule` | Fig. 27 | Piecewise-linear (S-shaped CDF) | Non-uniform tolerance distribution |
-| `fig28_unequal_tolerant_minority` | Fig. 28 | Unequal numbers + tolerant minority | Mixed equilibrium survives |
-| `fig29_strong_quota` | Fig. 29 | Strong quota (B pop_max = 20) | Mixed equilibrium pinned to low B |
+| `fig19_linear_rmax5_equal` | Fig. 19 | Linear R_max = 5, equal numbers (100:100) | Stable mix at (80, 80), converges to it |
+| `fig20_linear_rmax5_two_to_one` | Fig. 20 | Fig. 19 schedules with numbers 2:1 (100:50) | No stable mix (one unstable crossing near (10.70, 47.76)) |
+| `fig21_linear_rmax2_equal` | Fig. 21 | Linear R_max = 2, equal numbers (100:100) | Mixed point (50, 50) is unstable |
+| `fig22_limit_a_to_40_most_tolerant` | Fig. 22 | Fig. 20 with W limited to its 40 most tolerant (the other 60 at tolerance 0) | Stable mix near (40, 40), converges to it |
+| `quota_b30` | — (original) | Entry cap B pop_max = 30 | Not a figure of the paper |
+| `asymmetric_tolerance` | — (original) | Asymmetric tolerance (W R_max = 2, B R_max = 1) | Not a figure of the paper |
+| `zero_tolerance_intercept` | — (original) | Affine with zero-tolerance intercept (intercept = 10, slope = 30) | Not a figure of the paper |
+| `capacity_120` | — (original) | Capacity constraint C = 120 | Not a figure of the paper |
+| `s_shaped_cdf` | — (original) | Piecewise-linear (S-shaped CDF) | Not a figure of the paper |
+| `tolerant_minority` | — (original) | Unequal numbers + tolerant minority (B R_max = 4) | Not a figure of the paper |
+| `quota_b20` | — (original) | Strong quota (B pop_max = 20) | Not a figure of the paper |
 | `fig30a_in_tipping_only` | Fig. 30a | B extremely tolerant | In-tipping only |
 | `fig30b_out_tipping_only` | Fig. 30b | Same structure as Fig. 18 | Out-tipping only |
 | `fig31_both_tipping` | Fig. 31 | W intolerant + B tolerant | Both tipping, toward all_black |
-| `fig32_neither_tipping` | Fig. 32 | Same structure as Fig. 19 | No tipping, toward a mix |
+| `fig32_neither_tipping` | Fig. 32 | Affine intercept = 20, slope = 20 | No tipping, toward a mix |
+
+Rows marked "— (original)" are settings of this replication, not figures of the paper. Earlier versions named them `fig23`–`fig29`, but they do not match the paper's figures of those numbers; those names no longer resolve.
 
 ## Notes
 
 - **Fig. 8 (strict operation)** is run with `--move-mode strict`, where satisfied agents also make speculative moves toward more homogeneous neighborhoods. This sharpens separation far beyond the lenient Fig. 9 case; under τ=1/2 it tends toward near-complete separation, which sits above the paper's reported 89–91%.
+- **Fig. 22 (limiting numbers)**: admitting only the 40 most tolerant W is the same as treating the remaining 60 as having tolerance 0 (paper p. 174). The W schedule is therefore `piecewise:pop_max=100:points=0/60,3/60,5/100`: 60 people at R = 0 and the 40 admitted W uniform on R ∈ [3, 5]. W's reaction curve drops vertically at W = 40, and the stable mix sits on that vertical stretch.
 - **Fig. 12 (unequal numbers)** is run with `--move-strategy best-local`, which lets the minority coalesce into the most homogeneous available block. This raises the minority-cluster ratio close to the paper's > 80% (versus roughly 55–67% under the `nearest` strategy).
 - **Fig. 17 does not provide quantitative values in the paper**, so instead of a numerical comparison we confirm the paper's behavior via the convergence-step behavior (integrationist preferences are hard to converge).
 

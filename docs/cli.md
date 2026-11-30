@@ -186,7 +186,7 @@ The analytic models from §3–§4 of the paper. The state is reduced to aggrega
 ```bash
 # Single run of the bounded-neighborhood model (phase portrait + trajectory)
 cargo run --release -- bnm --preset fig18 --init 50,25
-cargo run --release -- bnm --preset fig19 --init 60,60   # converges to a stable mix
+cargo run --release -- bnm --preset fig19 --init 50,50   # converges to the stable mix (80, 80)
 
 # Basin analysis: sweep a grid of initial conditions to generate a basin map
 cargo run --release -- bnm-basin --preset fig19 --init-grid 30x30
@@ -205,22 +205,24 @@ cargo run --release -- tipping --preset fig31 --asymmetry "w_in=0.5:w_out=2.0:b_
 
 | Key | Figure | Structure | Expected equilibria |
 |-----|--------|-----------|---------------------|
-| `fig18` | Fig. 18 | Linear, 1:2 ratio | Two stable endpoints + unstable mix |
-| `fig19` | Fig. 19 | Steep slope (median = 1.5) | Two endpoints + stable mix |
-| `fig20` | Fig. 20 | Lenient linear (R_max = 3, symmetric) | Reaction-curve peak rises (wider mixing range) |
-| `fig21` | Fig. 21 | Steep linear (R_max = 1, symmetric) | Reaction-curve peak falls (sharper separation) |
-| `fig22` | Fig. 22 | Unequal numbers, curves do not intersect | No mixed equilibrium |
-| `fig23` | Fig. 23 | Entry-cap quota | Quota produces a mix |
-| `fig24` | Fig. 24 | Asymmetric tolerance (W R_max = 2, B R_max = 1) | Mixed equilibrium shifts off-center |
-| `fig25` | Fig. 25 | Affine with zero-tolerance intercept | Stronger endpoint outflow |
-| `fig26` | Fig. 26 | Capacity constraint C = 120 | Mixed equilibrium sits on the capacity line |
-| `fig27` | Fig. 27 | Piecewise-linear (S-shaped CDF) | Non-uniform tolerance distribution |
-| `fig28` | Fig. 28 | Unequal numbers + tolerant minority (R_max = 4) | Mixed equilibrium survives |
-| `fig29` | Fig. 29 | Strong quota (B pop_max = 20) | Mixed equilibrium pinned to low B |
+| `fig18` | Fig. 18 | Linear R_max = 2, 1:2 ratio (100:50) | Two stable endpoints + unstable mix |
+| `fig19` | Fig. 19 | Linear R_max = 5, equal numbers (100:100) | Two endpoints + stable mix at (80, 80) |
+| `fig20` | Fig. 20 | Fig. 19 schedules with numbers 2:1 (100:50) | No stable mix (one unstable crossing near (10.70, 47.76)) |
+| `fig21` | Fig. 21 | Linear R_max = 2, equal numbers (100:100) | Mixed point (50, 50) is unstable |
+| `fig22` | Fig. 22 | Fig. 20 with W limited to its 40 most tolerant (W: `piecewise:pop_max=100:points=0/60,3/60,5/100`) | Stable mix near (40, 40) |
+| `quota_b30` | — (original) | Entry cap B pop_max = 30 | Not a figure of the paper |
+| `asymmetric_tolerance` | — (original) | Asymmetric tolerance (W R_max = 2, B R_max = 1) | Not a figure of the paper |
+| `zero_tolerance_intercept` | — (original) | Affine with zero-tolerance intercept (intercept = 10, slope = 30) | Not a figure of the paper |
+| `capacity_120` | — (original) | Capacity constraint C = 120 | Not a figure of the paper |
+| `s_shaped_cdf` | — (original) | Piecewise-linear (S-shaped CDF) | Not a figure of the paper |
+| `tolerant_minority` | — (original) | Unequal numbers + tolerant minority (B R_max = 4) | Not a figure of the paper |
+| `quota_b20` | — (original) | Strong quota (B pop_max = 20) | Not a figure of the paper |
 | `fig30a` | Fig. 30a | B extremely tolerant | In-tipping only |
 | `fig30b` | Fig. 30b | Same structure as Fig. 18 | Out-tipping only |
 | `fig31` | Fig. 31 | W intolerant + B tolerant | Both tipping (classic white flight) |
-| `fig32` | Fig. 32 | Same structure as Fig. 19 | No tipping |
+| `fig32` | Fig. 32 | Affine intercept = 20, slope = 20 | No tipping |
+
+Presets marked "— (original)" are settings of this replication, not figures of the paper. Earlier versions named them `fig23`–`fig29`; those names no longer resolve.
 
 ### Manual schedule specification
 
@@ -236,6 +238,14 @@ cargo run --release -- bnm \
   --w-tolerance "affine:intercept_pop=20:slope=20:pop_max=100" \
   --b-tolerance "affine:intercept_pop=20:slope=20:pop_max=100" \
   --init 60,60
+
+# Piecewise linear: points=R/F,R/F,... (R strictly increasing; F interpolated linearly,
+# F = F(R_0) below the first point and F = F(R_n) above the last).
+# Fig. 22: 60 W at tolerance 0, the other 40 uniform on [3, 5].
+cargo run --release -- bnm \
+  --w-tolerance "piecewise:pop_max=100:points=0/60,3/60,5/100" \
+  --b-tolerance "linear:r_max=5:pop_max=50" \
+  --init 30,30
 ```
 
 ### Output files (BNM)

@@ -155,12 +155,16 @@ struct SweepArgs {
 
 #[derive(Parser, Debug)]
 struct BnmArgs {
-    /// Preset name (fig18 / fig19 / fig20 / fig21 / fig22 / fig23 / fig24 / fig25 /
-    /// fig26 / fig27 / fig28 / fig29). If omitted, --w-tolerance and related arguments are required.
+    /// Preset name (fig18 / fig19 / fig20 / fig21 / fig22, and the original settings
+    /// quota_b30 / asymmetric_tolerance / zero_tolerance_intercept / capacity_120 /
+    /// s_shaped_cdf / tolerant_minority / quota_b20). If omitted, --w-tolerance and related
+    /// arguments are required.
     #[arg(long)]
     preset: Option<String>,
 
-    /// Tolerance schedule for group W, in "linear:r_max=2.0:pop_max=100" form.
+    /// Tolerance schedule for group W: "linear:r_max=2.0:pop_max=100",
+    /// "affine:intercept_pop=20:slope=20:pop_max=100", or
+    /// "piecewise:pop_max=100:points=0/60,3/60,5/100" (R/F pairs, R strictly increasing).
     /// Overrides the preset when one is specified.
     #[arg(long)]
     w_tolerance: Option<String>,
@@ -272,19 +276,27 @@ struct BnmBasinCliArgs {
 // BNM argument parsers
 // ---------------------------------------------------------------------------
 
-/// Parses strings such as "linear:r_max=2.0:pop_max=100" into a ToleranceSchedule.
+/// Parses a tolerance-schedule string into a ToleranceSchedule.
+///
+/// Accepted forms:
+/// - `linear:r_max=2.0:pop_max=100`
+/// - `affine:intercept_pop=20:slope=20:pop_max=100`
+/// - `piecewise:pop_max=100:points=0/60,3/60,5/100` — `points` is a comma-separated list of
+///   `R/F` pairs (tolerance limit R, cumulative count F(R)); R must be strictly increasing.
 fn parse_tolerance_string(s: &str) -> ToleranceSchedule {
     let parts: Vec<&str> = s.split(':').collect();
     let kind = parts[0];
     let mut kwargs: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    let mut points: Option<Vec<(f64, f64)>> = None;
     for kv in &parts[1..] {
         let mut it = kv.splitn(2, '=');
         let k = it.next().expect("expected key=value format").to_string();
-        let v: f64 = it
-            .next()
-            .expect("expected key=value format")
-            .parse()
-            .expect("failed to parse number");
+        let raw = it.next().expect("expected key=value format");
+        if k == "points" {
+            points = Some(parse_points(raw));
+            continue;
+        }
+        let v: f64 = raw.parse().expect("failed to parse number");
         kwargs.insert(k, v);
     }
     let pop_max = *kwargs.get("pop_max").expect("pop_max is required");
@@ -302,8 +314,49 @@ fn parse_tolerance_string(s: &str) -> ToleranceSchedule {
                 pop_max,
             }
         }
-        _ => panic!("unsupported schedule type: \"{}\" (linear / affine)", kind),
+        "piecewise" => {
+            let points = points.expect("points is required (e.g. points=0/60,3/60,5/100)");
+            ToleranceSchedule::PiecewiseLinear { points, pop_max }
+        }
+        _ => panic!(
+            "unsupported schedule type: \"{}\" (linear / affine / piecewise)",
+            kind
+        ),
     }
+}
+
+/// Parses "0/60,3/60,5/100" into [(0, 60), (3, 60), (5, 100)].
+/// Panics unless R is strictly increasing.
+fn parse_points(raw: &str) -> Vec<(f64, f64)> {
+    let points: Vec<(f64, f64)> = raw
+        .split(',')
+        .map(|pair| {
+            let (r, f) = pair
+                .split_once('/')
+                .unwrap_or_else(|| panic!("expected R/F pair in points, got \"{}\"", pair));
+            let r: f64 = r
+                .trim()
+                .parse()
+                .unwrap_or_else(|_| panic!("failed to parse R in points: \"{}\"", pair));
+            let f: f64 = f
+                .trim()
+                .parse()
+                .unwrap_or_else(|_| panic!("failed to parse F in points: \"{}\"", pair));
+            (r, f)
+        })
+        .collect();
+    if points.len() < 2 {
+        panic!("points needs at least two R/F pairs, got {}", points.len());
+    }
+    for w in points.windows(2) {
+        if w[1].0 <= w[0].0 {
+            panic!(
+                "points must be strictly increasing in R: {} is followed by {}",
+                w[0].0, w[1].0
+            );
+        }
+    }
+    points
 }
 
 /// Parses "continuous:k_w=1.0:k_b=1.0:dt=0.1" / "discrete" into a FlowModel.
@@ -1137,5 +1190,81 @@ fn main() {
         // Interpret as flat arguments without a subcommand (backward compatibility)
         let flat = FlatRunCli::parse_from(&args);
         cmd_run(flat.args, flat.scratch);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_linear_and_affine() {
+        assert_eq!(
+            parse_tolerance_string("linear:r_max=2.0:pop_max=100"),
+            ToleranceSchedule::Linear {
+                r_max: 2.0,
+                pop_max: 100.0
+            }
+        );
+        assert_eq!(
+            parse_tolerance_string("affine:intercept_pop=20:slope=20:pop_max=100"),
+            ToleranceSchedule::Affine {
+                intercept_pop: 20.0,
+                slope: 20.0,
+                pop_max: 100.0
+            }
+        );
+    }
+
+    #[test]
+    fn parse_piecewise() {
+        let expected = ToleranceSchedule::PiecewiseLinear {
+            points: vec![(0.0, 60.0), (3.0, 60.0), (5.0, 100.0)],
+            pop_max: 100.0,
+        };
+        assert_eq!(
+            parse_tolerance_string("piecewise:pop_max=100:points=0/60,3/60,5/100"),
+            expected
+        );
+        // Key order does not matter.
+        assert_eq!(
+            parse_tolerance_string("piecewise:points=0/60,3/60,5/100:pop_max=100"),
+            expected
+        );
+        // Matches the fig22 preset's W schedule.
+        assert_eq!(
+            analytic::preset::lookup("fig22").unwrap().phase.w_schedule,
+            expected
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "strictly increasing in R")]
+    fn parse_piecewise_rejects_non_monotone_r() {
+        parse_tolerance_string("piecewise:pop_max=100:points=0/0,3/60,2/100");
+    }
+
+    #[test]
+    #[should_panic(expected = "strictly increasing in R")]
+    fn parse_piecewise_rejects_repeated_r() {
+        parse_tolerance_string("piecewise:pop_max=100:points=0/0,3/60,3/100");
+    }
+
+    #[test]
+    #[should_panic(expected = "points is required")]
+    fn parse_piecewise_requires_points() {
+        parse_tolerance_string("piecewise:pop_max=100");
+    }
+
+    #[test]
+    #[should_panic(expected = "expected R/F pair")]
+    fn parse_piecewise_rejects_malformed_pair() {
+        parse_tolerance_string("piecewise:pop_max=100:points=0-0,5/100");
+    }
+
+    #[test]
+    #[should_panic(expected = "(linear / affine / piecewise)")]
+    fn parse_unknown_kind_lists_supported_types() {
+        parse_tolerance_string("logistic:pop_max=100");
     }
 }

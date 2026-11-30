@@ -135,10 +135,16 @@ impl PhaseConfig {
     /// whose intersection is $(50, 50)$), that point is the root itself, so $h = 0$ exactly and
     /// `prev_h * cur_h < 0` does not hold, causing the root to be missed.
     /// Therefore, in addition to sign changes, **exact zeros at sample points** are collected as roots.
+    ///
+    /// **Second scan along B.** A reaction curve can drop vertically, for example when the
+    /// least tolerant members have tolerance 0 (Fig.22: $B_W$ falls from 120 to 0 at $W = 40$).
+    /// A crossing on such a vertical stretch is skipped by $h(W)$, which jumps over it, but it is a
+    /// sign change of $h_B(B) = B - B_W(W_B(B))$. Roots of $h_B$ are therefore collected too, and
+    /// kept only when they are not already found by the W scan.
     fn find_mixed_equilibria(&self) -> Vec<Equilibrium> {
         let w_max = self.w_schedule.pop_max();
-        let n_samples = 400;
-        let h = |w: f64| -> f64 {
+        let b_max = self.b_schedule.pop_max();
+        let h_w = |w: f64| -> f64 {
             if w <= 0.0 {
                 return 0.0; // Endpoints are handled separately
             }
@@ -146,54 +152,64 @@ impl PhaseConfig {
             let w_required = self.b_reaction().max_other(b);
             w - w_required
         };
-
-        let mut roots: Vec<f64> = Vec::new();
-        // Retain only roots sufficiently far from existing roots.
-        let push_root = |roots: &mut Vec<f64>, root: f64| {
-            if !roots.iter().any(|r: &f64| (r - root).abs() < 1e-3 * w_max) {
-                roots.push(root);
+        let h_b = |b: f64| -> f64 {
+            if b <= 0.0 {
+                return 0.0;
             }
+            let w = self.b_reaction().max_other(b);
+            let b_required = self.w_reaction().max_other(w);
+            b - b_required
         };
 
-        // Half-step-shifted samples: W = W_max*(i+0.5)/(n+1) for i=0..=n
-        let mut prev_w = 0.5 * w_max / (n_samples as f64 + 1.0);
-        let mut prev_h = h(prev_w);
-        if prev_h == 0.0 {
-            push_root(&mut roots, prev_w);
+        let mut points: Vec<(f64, f64, Stability)> = Vec::new();
+        for w in scan_roots(w_max, &h_w) {
+            let b = self.w_reaction().max_other(w);
+            points.push((w, b, self.classify_mixed(w, b)));
         }
-        for i in 1..=n_samples {
-            let w = w_max * (i as f64 + 0.5) / (n_samples as f64 + 1.0);
-            let cur_h = h(w);
-            if prev_h.is_finite() && cur_h.is_finite() {
-                if cur_h == 0.0 {
-                    // Case where a sample point lands exactly on a root.
-                    push_root(&mut roots, w);
-                } else if prev_h * cur_h < 0.0 {
-                    if let Some(root) = brent(prev_w, w, prev_h, cur_h, &h, 1e-9, 100) {
-                        push_root(&mut roots, root);
-                    }
-                }
+        for b in scan_roots(b_max, &h_b) {
+            let w = self.b_reaction().max_other(b);
+            if w > w_max + 1e-9 {
+                continue;
             }
-            prev_w = w;
-            prev_h = cur_h;
+            let duplicate = points
+                .iter()
+                .any(|&(pw, pb, _)| (pw - w).abs() < 1e-3 * w_max && (pb - b).abs() < 1e-3 * b_max);
+            if !duplicate {
+                points.push((w, b, self.classify_mixed_along_b(b)));
+            }
         }
 
-        roots
+        points
             .into_iter()
-            .filter_map(|w| {
-                let b = self.w_reaction().max_other(w);
-                if !self.within_capacity(w, b) {
-                    return None;
-                }
-                let stability = self.classify_mixed(w, b);
-                Some(Equilibrium {
-                    w,
-                    b,
-                    kind: EquilibriumKind::Mixed,
-                    stability,
-                })
+            .filter(|&(w, b, _)| self.within_capacity(w, b))
+            .map(|(w, b, stability)| Equilibrium {
+                w,
+                b,
+                kind: EquilibriumKind::Mixed,
+                stability,
             })
             .collect()
+    }
+
+    /// Stability of a mixed equilibrium found by the B scan, from the sign pattern of
+    /// $h_B(B) = B - B_W(W_B(B))$ around the root (same rule as [`Self::classify_mixed`]).
+    fn classify_mixed_along_b(&self, b: f64) -> Stability {
+        let b_max = self.b_schedule.pop_max();
+        let h_eps = (b_max * 1e-4).max(1e-6);
+        let h = |b: f64| -> f64 {
+            let w = self.b_reaction().max_other(b);
+            b - self.w_reaction().max_other(w)
+        };
+        let lo = (b - h_eps).max(1e-9);
+        let hi = (b + h_eps).min(b_max - 1e-9);
+        let (h_lo, h_hi) = (h(lo), h(hi));
+        if h_lo > 0.0 && h_hi < 0.0 {
+            Stability::Stable
+        } else if h_lo < 0.0 && h_hi > 0.0 {
+            Stability::Unstable
+        } else {
+            Stability::Saddle
+        }
     }
 
     /// Stability of a mixed equilibrium. Determined by the crossing direction of the reaction curves (the direction in which $h$ crosses the root).
@@ -205,7 +221,7 @@ impl PhaseConfig {
     ///
     /// **Handling the degenerate case**: when $B_W'(W^*) W_B'(B^*) = 1$ exactly, $h'(W^*) = 0$ and
     /// linearization cannot determine stability (zero eigenvalue). This is exactly what occurs for symmetric
-    /// affine $F = c + sR$ with $R_{\max} = 3$ (fig20 / fig25). In this case, $h$ has a third-order zero at $W^*$,
+    /// affine $F = c + sR$ with $R_{\max} = 3$ (e.g. linear $R_{\max} = 3$, or the `zero_tolerance_intercept` preset). In this case, $h$ has a third-order zero at $W^*$,
     /// with $h(W^* + x) = 2x^3/s^2 + O(x^4)$. After reduction onto the center manifold $u = -v^2/(4s)$,
     /// the equation followed by $v = W - B$ is $\dot v = \frac{k}{4s^2} v^3 + O(v^4)$. Because the coefficient is positive,
     /// the equilibrium is **unstable** (the divergence is algebraic rather than exponential, with finite-time divergence at $t^* = 1/(2Cv_0^2)$).
@@ -340,6 +356,46 @@ pub struct VectorSample {
     pub region: ViabilityRegion,
 }
 
+/// Scans $x \in (0, x_{\max})$ at half-step-shifted points and returns the roots of `h`:
+/// exact zeros at sample points plus sign changes refined with [`brent`].
+/// Roots closer than $10^{-3} x_{\max}$ to an earlier root are dropped.
+fn scan_roots<F>(x_max: f64, h: &F) -> Vec<f64>
+where
+    F: Fn(f64) -> f64,
+{
+    let n_samples = 400;
+    let mut roots: Vec<f64> = Vec::new();
+    let push_root = |roots: &mut Vec<f64>, root: f64| {
+        if !roots.iter().any(|r: &f64| (r - root).abs() < 1e-3 * x_max) {
+            roots.push(root);
+        }
+    };
+
+    // Half-step-shifted samples: x = x_max*(i+0.5)/(n+1) for i=0..=n
+    let mut prev_x = 0.5 * x_max / (n_samples as f64 + 1.0);
+    let mut prev_h = h(prev_x);
+    if prev_h == 0.0 {
+        push_root(&mut roots, prev_x);
+    }
+    for i in 1..=n_samples {
+        let x = x_max * (i as f64 + 0.5) / (n_samples as f64 + 1.0);
+        let cur_h = h(x);
+        if prev_h.is_finite() && cur_h.is_finite() {
+            if cur_h == 0.0 {
+                // Case where a sample point lands exactly on a root.
+                push_root(&mut roots, x);
+            } else if prev_h * cur_h < 0.0 {
+                if let Some(root) = brent(prev_x, x, prev_h, cur_h, h, 1e-9, 100) {
+                    push_root(&mut roots, root);
+                }
+            }
+        }
+        prev_x = x;
+        prev_h = cur_h;
+    }
+    roots
+}
+
 /// One-dimensional root finding using Brent's method.
 /// Assumes `f(a)*f(b) < 0` (an interval with a sign change).
 /// `tol` is interpreted as the tolerance on the **interval width** (accuracy of the root position).
@@ -440,7 +496,7 @@ mod tests {
         (a - b).abs() <= tol
     }
 
-    /// Degenerate case (fig20 / fig25): for symmetric affine $F = c + sR$ with $R_{\max} = 3$,
+    /// Degenerate case (linear $R_{\max} = 3$ and the `zero_tolerance_intercept` preset): for symmetric affine $F = c + sR$ with $R_{\max} = 3$,
     /// $B_W'(W^*) W_B'(B^*) = 1$ exactly, so $\det J = 0$ and linearization cannot determine stability.
     /// Because $h$ has a third-order zero with $h(W^* + x) = 2x^3/s^2$, the reduction on the
     /// center manifold, $\dot v = \frac{k}{4s^2}v^3$ (coefficient > 0), shows that **unstable** is correct.
@@ -450,8 +506,8 @@ mod tests {
     /// and bury it in rounding error, so this behavior is locked in by this regression test.
     #[test]
     fn degenerate_r_max_3_mixed_equilibrium_is_unstable() {
-        // Equivalent to fig20: linear R_max=3 (c=0, s=100/3, M=100) -> W* = M - s = 66.67
-        let fig20 = PhaseConfig {
+        // Linear R_max=3 (c=0, s=100/3, M=100) -> W* = M - s = 66.67
+        let linear_r3 = PhaseConfig {
             w_schedule: ToleranceSchedule::Linear {
                 r_max: 3.0,
                 pop_max: 100.0,
@@ -462,13 +518,13 @@ mod tests {
             },
             capacity: None,
         };
-        let mixed: Vec<_> = fig20
+        let mixed: Vec<_> = linear_r3
             .equilibria()
             .into_iter()
             .filter(|e| e.kind == EquilibriumKind::Mixed)
             .collect();
         assert_eq!(mixed.len(), 1, "expected one mixed equilibrium: {mixed:?}");
-        // Because this is a triple root, the accuracy of the root position itself decreases (see the fig25 comment below).
+        // Because this is a triple root, the accuracy of the root position itself decreases (see the zero_tolerance_intercept comment below).
         assert!(approx(mixed[0].w, 200.0 / 3.0, 1e-2), "W*={}", mixed[0].w);
         assert_eq!(
             mixed[0].stability,
@@ -476,8 +532,8 @@ mod tests {
             "the degenerate point with det J = 0 is unstable due to the cubic term"
         );
 
-        // Equivalent to fig25: affine F = 10 + 30R (M=90, s=30, R_max=3) -> W* = 60
-        let fig25 = PhaseConfig {
+        // Equivalent to the zero_tolerance_intercept preset: affine F = 10 + 30R (M=90, s=30, R_max=3) -> W* = 60
+        let intercept10 = PhaseConfig {
             w_schedule: ToleranceSchedule::Affine {
                 intercept_pop: 10.0,
                 slope: 30.0,
@@ -490,7 +546,7 @@ mod tests {
             },
             capacity: None,
         };
-        let mixed: Vec<_> = fig25
+        let mixed: Vec<_> = intercept10
             .equilibria()
             .into_iter()
             .filter(|e| e.kind == EquilibriumKind::Mixed)

@@ -186,7 +186,7 @@ results/
 ```bash
 # 境界近隣モデルの単発実行 (位相図 + 軌跡)
 cargo run --release -- bnm --preset fig18 --init 50,25
-cargo run --release -- bnm --preset fig19 --init 60,60   # 安定混合へ収束
+cargo run --release -- bnm --preset fig19 --init 50,50   # 安定混合 (80, 80) へ収束
 
 # 吸引域解析: 初期条件グリッドを掃いて basin マップを生成
 cargo run --release -- bnm-basin --preset fig19 --init-grid 30x30
@@ -205,22 +205,24 @@ cargo run --release -- tipping --preset fig31 --asymmetry "w_in=0.5:w_out=2.0:b_
 
 | キー | 図 | 構造 | 期待される平衡 |
 |---|---|---|---|
-| `fig18` | Fig. 18 | 直線型・1:2 比 | 端点2安定 + 不安定混合 |
-| `fig19` | Fig. 19 | 急勾配 (中央値=1.5) | 端点2 + 安定混合 |
-| `fig20` | Fig. 20 | 緩勾配の直線型 (R_max=3, 対称) | 反応曲線の頂点が上がる（混合域が拡がる） |
-| `fig21` | Fig. 21 | 急勾配の直線型 (R_max=1, 対称) | 反応曲線の頂点が下がる（分離が強まる） |
-| `fig22` | Fig. 22 | 不等数で曲線非交差 | 混合均衡なし |
-| `fig23` | Fig. 23 | 入域上限クオータ | クオータが混合を生む |
-| `fig24` | Fig. 24 | 非対称許容 (W R_max=2, B R_max=1) | 混合均衡が偏在する |
-| `fig25` | Fig. 25 | ゼロ許容者切片付きアフィン | 端点流出が強まる |
-| `fig26` | Fig. 26 | 容量制約 C=120 | 混合均衡が容量線上に乗る |
-| `fig27` | Fig. 27 | 区分線形 (S字CDF) | 非一様な許容分布 |
-| `fig28` | Fig. 28 | 不等数 + 少数派が寛容 (R_max=4) | 混合均衡が生き残る |
-| `fig29` | Fig. 29 | 強いクオータ (B pop_max=20) | 混合均衡が低 B 域に固定される |
+| `fig18` | Fig. 18 | 直線型 R_max=2，1:2 比 (100:50) | 端点2安定 + 不安定混合 |
+| `fig19` | Fig. 19 | 直線型 R_max=5，等数 (100:100) | 端点2 + (80, 80) に安定混合 |
+| `fig20` | Fig. 20 | Fig. 19 の分布で人数 2:1 (100:50) | 安定な混合なし（(10.70, 47.76) 付近に不安定な交点が 1 つ） |
+| `fig21` | Fig. 21 | 直線型 R_max=2，等数 (100:100) | 混合点 (50, 50) は不安定 |
+| `fig22` | Fig. 22 | Fig. 20 で W を最も寛容な 40 人に制限（W: `piecewise:pop_max=100:points=0/60,3/60,5/100`） | (40, 40) 付近に安定混合 |
+| `quota_b30` | — (original) | 入域上限 B pop_max=30 | 論文の図ではない |
+| `asymmetric_tolerance` | — (original) | 非対称許容 (W R_max=2, B R_max=1) | 論文の図ではない |
+| `zero_tolerance_intercept` | — (original) | ゼロ許容者切片付きアフィン (intercept=10, slope=30) | 論文の図ではない |
+| `capacity_120` | — (original) | 容量制約 C=120 | 論文の図ではない |
+| `s_shaped_cdf` | — (original) | 区分線形 (S字CDF) | 論文の図ではない |
+| `tolerant_minority` | — (original) | 不等数 + 少数派が寛容 (B R_max=4) | 論文の図ではない |
+| `quota_b20` | — (original) | 強いクオータ (B pop_max=20) | 論文の図ではない |
 | `fig30a` | Fig. 30a | B が極めて寛容 | in-tipping のみ |
 | `fig30b` | Fig. 30b | Fig.18 と同構造 | out-tipping のみ |
 | `fig31` | Fig. 31 | W 不寛容 + B 寛容 | 両ティッピング (典型ホワイトフライト) |
-| `fig32` | Fig. 32 | Fig.19 と同構造 | ティッピングなし |
+| `fig32` | Fig. 32 | アフィン intercept=20, slope=20 | ティッピングなし |
+
+「— (original)」のプリセットは本再現の独自設定であり，論文の図ではありません．以前の版では `fig23`〜`fig29` と名付けていましたが，旧名はもう使えません．
 
 ### スケジュール手動指定
 
@@ -236,6 +238,14 @@ cargo run --release -- bnm \
   --w-tolerance "affine:intercept_pop=20:slope=20:pop_max=100" \
   --b-tolerance "affine:intercept_pop=20:slope=20:pop_max=100" \
   --init 60,60
+
+# 区分線形: points=R/F,R/F,...（R は狭義単調増加．F は点の間を線形補間し，
+# 最初の点より左は F(R_0)，最後の点より右は F(R_n)）
+# Fig. 22: W のうち 60 人が許容限界 0，残り 40 人が [3, 5] に一様
+cargo run --release -- bnm \
+  --w-tolerance "piecewise:pop_max=100:points=0/60,3/60,5/100" \
+  --b-tolerance "linear:r_max=5:pop_max=50" \
+  --init 30,30
 ```
 
 ### 出力ファイル (BNM)

@@ -44,25 +44,28 @@ uv run schelling-tools reproduce --skip-build
 | キー | 図 | 設定 | 期待される結果 |
 |---|---|---|---|
 | `fig18_linear_two_to_one` | Fig. 18 | 直線型・1:2 比 | 端点2安定 + 不安定混合 |
-| `fig19_steep_three_stable` | Fig. 19 | 急勾配 (中央値=1.5) | 3 安定均衡，混合へ収束 |
-| `fig20_lenient_linear` | Fig. 20 | 緩勾配の直線型 (R_max=3, 対称) | 反応曲線の頂点が上がる |
-| `fig21_steep_linear` | Fig. 21 | 急勾配の直線型 (R_max=1, 対称) | 反応曲線の頂点が下がる |
-| `fig22_unequal_no_intersection` | Fig. 22 | 不等数で曲線非交差 | 混合均衡なし |
-| `fig23_limiting_numbers` | Fig. 23 | 入域上限クオータ | クオータが混合を生む |
-| `fig24_asymmetric_tolerance` | Fig. 24 | 非対称許容 (W R_max=2, B R_max=1) | 偏在する混合均衡 |
-| `fig25_zero_tolerance_intercept` | Fig. 25 | ゼロ許容者切片付きアフィン | 端点流出が強まる |
-| `fig26_capacity_constraint` | Fig. 26 | 容量制約 C=120 | 混合均衡が容量線上に乗る |
-| `fig27_piecewise_schedule` | Fig. 27 | 区分線形 (S字CDF) | 非一様な許容分布 |
-| `fig28_unequal_tolerant_minority` | Fig. 28 | 不等数 + 少数派が寛容 | 混合均衡が生き残る |
-| `fig29_strong_quota` | Fig. 29 | 強いクオータ (B pop_max=20) | 混合均衡が低 B 域に固定される |
+| `fig19_linear_rmax5_equal` | Fig. 19 | 直線型 R_max=5，等数 (100:100) | (80, 80) に安定混合，そこへ収束 |
+| `fig20_linear_rmax5_two_to_one` | Fig. 20 | Fig. 19 の分布で人数 2:1 (100:50) | 安定な混合なし（(10.70, 47.76) 付近に不安定な交点が 1 つ） |
+| `fig21_linear_rmax2_equal` | Fig. 21 | 直線型 R_max=2，等数 (100:100) | 混合点 (50, 50) は不安定 |
+| `fig22_limit_a_to_40_most_tolerant` | Fig. 22 | Fig. 20 で W を最も寛容な 40 人に制限（残り 60 人は許容限界 0） | (40, 40) 付近に安定混合，そこへ収束 |
+| `quota_b30` | — (original) | 入域上限 B pop_max=30 | 論文の図ではない |
+| `asymmetric_tolerance` | — (original) | 非対称許容 (W R_max=2, B R_max=1) | 論文の図ではない |
+| `zero_tolerance_intercept` | — (original) | ゼロ許容者切片付きアフィン (intercept=10, slope=30) | 論文の図ではない |
+| `capacity_120` | — (original) | 容量制約 C=120 | 論文の図ではない |
+| `s_shaped_cdf` | — (original) | 区分線形 (S字CDF) | 論文の図ではない |
+| `tolerant_minority` | — (original) | 不等数 + 少数派が寛容 (B R_max=4) | 論文の図ではない |
+| `quota_b20` | — (original) | 強いクオータ (B pop_max=20) | 論文の図ではない |
 | `fig30a_in_tipping_only` | Fig. 30a | B 極寛容 | in-tipping のみ |
 | `fig30b_out_tipping_only` | Fig. 30b | Fig.18 と同構造 | out-tipping のみ |
 | `fig31_both_tipping` | Fig. 31 | W 不寛容 + B 寛容 | 両ティッピング，all_black へ |
-| `fig32_neither_tipping` | Fig. 32 | Fig.19 と同構造 | ティッピングなし，混合へ |
+| `fig32_neither_tipping` | Fig. 32 | アフィン intercept=20, slope=20 | ティッピングなし，混合へ |
+
+「— (original)」の行は本再現の独自設定であり，論文の図ではありません．以前の版では `fig23`〜`fig29` と名付けていましたが，論文の同じ番号の図とは条件が異なるため改名しました．旧名はもう使えません．
 
 ## 注記
 
 - **Fig. 8（厳格運用）** は `--move-mode strict` で実行し，満足エージェントもより同質な近隣へ投機的に移動します．緩運用の Fig. 9 よりはるかに鋭い分離が起こり，τ=1/2 ではほぼ完全分離へ向かう傾向があり，論文値 89–91% を上回ります．
+- **Fig. 22（人数の制限）**: 最も寛容な 40 人の W だけを入れることは，残りの 60 人を許容限界 0 として扱うのと同じです（論文 p.174）．そのため W の分布は `piecewise:pop_max=100:points=0/60,3/60,5/100` とし，60 人が R=0，入れる 40 人が R∈[3, 5] に一様に分布します．W の反応曲線は W=40 で垂直に落ち，安定混合はその垂直部分の上にあります．
 - **Fig. 12（不等数）** は `--move-strategy best-local` で実行し，少数派が最も同質な区画へ寄り集まります．これにより少数派クラスタ比率が論文値 > 80% に近づきます（`nearest` 戦略のおよそ 55–67% に対して）．
 - **Fig. 17 は論文が定量値を示していない**ため，数値比較ではなく収束ステップ数の挙動（統合選好は収束困難）で論文挙動を確認します．
 

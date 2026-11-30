@@ -141,8 +141,14 @@ impl ToleranceSchedule {
         }
     }
 
-    /// Returns the smallest $R$ satisfying $F(R) = \text{target}$ (the inverse CDF).
+    /// Inverse CDF in the upper-quantile sense: returns $\inf\{R : F(R) > \text{target}\}$.
     /// Returns 0 if $\text{target} \le 0$, and $r\_max\_finite$ if $\text{target} \ge \text{pop\_max}$.
+    ///
+    /// Where $F$ is strictly increasing this is the ordinary inverse. Two cases differ from
+    /// "the smallest $R$ with $F(R) = \text{target}$":
+    /// - a flat stretch at height `target` (no one has a tolerance limit inside it) returns its
+    ///   **upper** end, which is the tolerance limit of the next person in order;
+    /// - `target` below $F(R_0)$ (a mass of people at the first point, e.g. $F(0) > 0$) returns $R_0$.
     fn invert_cdf(&self, target: f64) -> f64 {
         let pop_max = self.pop_max();
         if target <= 0.0 {
@@ -167,13 +173,17 @@ impl ToleranceSchedule {
                 if points.is_empty() {
                     return 0.0;
                 }
+                let (first_r, first_f) = points[0];
+                if target < first_f {
+                    // Everyone up to F(R_0) shares the tolerance limit R_0.
+                    return first_r.max(0.0);
+                }
+                // The half-open test `f0 <= target < f1` skips flat segments (f0 == f1),
+                // so a target equal to a plateau height resolves to the plateau's upper end.
                 for w in points.windows(2) {
                     let (r0, f0) = w[0];
                     let (r1, f1) = w[1];
-                    if target >= f0 && target <= f1 {
-                        if (f1 - f0).abs() < f64::EPSILON {
-                            return r0;
-                        }
+                    if target >= f0 && target < f1 {
                         let t = (target - f0) / (f1 - f0);
                         return r0 + t * (r1 - r0);
                     }
@@ -281,6 +291,31 @@ mod tests {
         assert!(approx(s.cdf(0.5), 15.0, 1e-9));
         assert!(approx(s.cdf(1.0), 30.0, 1e-9));
         assert!(approx(s.cdf(1.5), 65.0, 1e-9));
+    }
+
+    /// Fig. 22: W restricted to its 40 most tolerant members (60 people at R=0,
+    /// the other 40 uniform on [3, 5]). R_W(w) = 5 - w/20 on [0, 40] and 0 beyond.
+    /// The plateau F = 60 on R in [0, 3] must resolve to its upper end 3, not 0.
+    #[test]
+    fn piecewise_plateau_and_mass_at_zero_marginal_tolerance() {
+        let s = ToleranceSchedule::PiecewiseLinear {
+            points: vec![(0.0, 60.0), (3.0, 60.0), (5.0, 100.0)],
+            pop_max: 100.0,
+        };
+        assert!(approx(s.cdf(0.0), 60.0, 1e-9));
+        assert!(approx(s.cdf(2.0), 60.0, 1e-9));
+        assert!(approx(s.cdf(4.0), 80.0, 1e-9));
+        assert!(approx(s.marginal_tolerance(0.0), 5.0, 1e-9));
+        assert!(approx(s.marginal_tolerance(20.0), 4.0, 1e-9));
+        assert!(approx(s.marginal_tolerance(40.0), 3.0, 1e-9));
+        assert!(approx(s.marginal_tolerance(41.0), 0.0, 1e-9));
+        assert!(approx(s.marginal_tolerance(80.0), 0.0, 1e-9));
+        for w in [1.0, 10.0, 25.0, 39.0] {
+            assert!(
+                approx(s.marginal_tolerance(w), 5.0 - w / 20.0, 1e-9),
+                "w={w}"
+            );
+        }
     }
 
     #[test]
