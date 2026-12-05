@@ -19,3 +19,6 @@ results/
 
 # macOS
 .DS_Store
+
+# Codex への指示ファイル（ローカル専用．runvault の dirty 判定に入れない）
+AGENTS.md
