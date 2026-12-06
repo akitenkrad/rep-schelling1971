@@ -95,6 +95,29 @@ uv run schelling-tools visualize-tipping <run dir>   # default: the latest tippi
 
 `visualize-tipping` reads `tipping_analysis.json`, `capacity_line.csv`, the reaction curves and `trajectory.csv`, and writes a single `tipping_phase_plane.png`. For the tolerance schedules and the vector field of the same run, use `visualize-bnm --results_dir <run dir>`.
 
+The default remains the English, blue/red, single-run figure. The opt-in
+`--style zenn-ja` mode composes the four Japanese figures used by the third
+Zenn article. Pass every run explicitly so that the two Fig. 32 turnover
+conditions and the `(85, 15)` initial state for the lower panel of Fig. 30
+cannot be confused:
+
+```bash
+uv run schelling-tools visualize-tipping \
+  --style zenn-ja \
+  --fig30-upper-run <fig30_upper, turnover 0.02 run> \
+  --fig30-lower-run <fig30_lower, init 85,15, turnover 0.02 run> \
+  --fig31-middle-run <fig31_middle run> \
+  --fig31-lower-run <fig31_lower run> \
+  --fig32-no-turnover-run <fig32, turnover 0 run> \
+  --fig32-turnover-run <fig32, turnover 0.02 run> \
+  --output-dir results/figures/zenn_hd62lzdbixrjkx
+```
+
+This mode writes `fig30_phase.png`, `fig31_phase.png`, `fig32_phase.png`, and
+`fig32_timeseries.png`. It uses Japanese Group A/B labels, Japanese-capable
+font fallbacks headed by Hiragino Sans, and the article palette. It does not
+change BNM visualization or the default Tipping style.
+
 ## `show-experiment-settings`
 
 `schelling-tools show-experiment-settings` displays either (1) the list of paper-reproduction experiment definitions, or (2) the settings used in an existing result directory.

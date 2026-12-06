@@ -95,6 +95,28 @@ uv run schelling-tools visualize-tipping <run dir>   # 省略時は直近の tip
 
 `visualize-tipping` は `tipping_analysis.json`・`capacity_line.csv`・反応曲線・`trajectory.csv` を読み，`tipping_phase_plane.png` を 1 枚出力します．同じ run の許容分布やベクトル場は `visualize-bnm --results_dir <run dir>` で描けます．
 
+既定の英語・青赤・単一 run の図は変わりません．第 3 回の Zenn 記事で
+使う日本語の 4 図は，`--style zenn-ja` を明示して生成します．Fig. 32 の
+住み替え条件と Fig. 30 下の初期値 `(85, 15)` を取り違えないよう，6 個の
+run を名前付きで指定します．
+
+```bash
+uv run schelling-tools visualize-tipping \
+  --style zenn-ja \
+  --fig30-upper-run <fig30_upper，住み替え率 0.02 の run> \
+  --fig30-lower-run <fig30_lower，初期値 85,15，住み替え率 0.02 の run> \
+  --fig31-middle-run <fig31_middle の run> \
+  --fig31-lower-run <fig31_lower の run> \
+  --fig32-no-turnover-run <fig32，住み替え無しの run> \
+  --fig32-turnover-run <fig32，住み替え率 0.02 の run> \
+  --output-dir results/figures/zenn_hd62lzdbixrjkx
+```
+
+出力は `fig30_phase.png`，`fig31_phase.png`，`fig32_phase.png`，
+`fig32_timeseries.png` です．集団 A / B の日本語表記，Hiragino Sans を
+第一候補とする日本語フォント，記事用の配色を使います．BNM の描画と
+Tipping の既定スタイルには影響しません．
+
 ## show-experiment-settings
 
 `schelling-tools show-experiment-settings` は (1) 論文再現実験の定義一覧，または (2) 既存実行結果ディレクトリで使われた設定値を表示します．
