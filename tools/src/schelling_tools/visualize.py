@@ -24,7 +24,7 @@ from __future__ import annotations
 import argparse
 import glob
 import os
-import sys
+import tempfile
 
 import matplotlib as mpl
 import matplotlib.animation as animation
@@ -32,24 +32,38 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from PIL import Image
 
 from runvault.read import artifacts_dir, figures_dir, metrics_wide, runvault_path
 
 # --------------------------------------------------------------------------- #
-# Color settings
+# Zenn figure style
 # --------------------------------------------------------------------------- #
-COLOR_EMPTY  = "#F5F5F0"   # Vacant cell (ivory)
-COLOR_A      = "#2196F3"   # Group A (blue)
-COLOR_B      = "#F44336"   # Group B (red)
-COLOR_BG     = "#FAFAF8"   # Background
+JAPANESE_FONT_FAMILY = [
+    "Hiragino Sans",
+    "Noto Sans CJK JP",
+    "Noto Sans JP",
+    "Yu Gothic",
+    "DejaVu Sans",
+]
+mpl.rcParams["font.family"] = JAPANESE_FONT_FAMILY
+mpl.rcParams["axes.unicode_minus"] = False
+
+COLOR_BG = "#fcfbf8"
+COLOR_TEXT = "#2b2926"
+COLOR_MUTED = "#8a8579"
+COLOR_GRID = "#d8d3c8"
+COLOR_A = "#d94f30"
+COLOR_B = "#2b2926"
+COLOR_EMPTY = "#fcfbf8"
 
 CMAP = mpl.colors.ListedColormap([COLOR_EMPTY, COLOR_A, COLOR_B])
 NORM = mpl.colors.BoundaryNorm([0, 0.5, 1.5, 2.5], CMAP.N)
 
 LEGEND_PATCHES = [
-    mpatches.Patch(facecolor=COLOR_A,     edgecolor="black", linewidth=0.8, label="Group A"),
-    mpatches.Patch(facecolor=COLOR_B,     edgecolor="black", linewidth=0.8, label="Group B"),
-    mpatches.Patch(facecolor=COLOR_EMPTY, edgecolor="black", linewidth=0.8, label="Vacant"),
+    mpatches.Patch(facecolor=COLOR_A, edgecolor=COLOR_GRID, linewidth=0.8, label="集団 A"),
+    mpatches.Patch(facecolor=COLOR_B, edgecolor=COLOR_GRID, linewidth=0.8, label="集団 B"),
+    mpatches.Patch(facecolor=COLOR_EMPTY, edgecolor=COLOR_GRID, linewidth=0.8, label="空セル"),
 ]
 
 # --------------------------------------------------------------------------- #
@@ -96,6 +110,90 @@ def load_metrics(metrics_path: str) -> pd.DataFrame:
     return metrics_wide(metrics_path)
 
 
+def animation_timing(
+    n_frames: int,
+    *,
+    fps: float,
+    frame_ms: int | None,
+    hold_last_ms: int,
+) -> tuple[list[int], float]:
+    """Return frame indices (including final-frame holds) and milliseconds/frame."""
+    if n_frames < 1:
+        raise ValueError("n_frames must be at least 1")
+    if fps <= 0:
+        raise ValueError("fps must be greater than 0")
+    if frame_ms is not None and frame_ms <= 0:
+        raise ValueError("frame_ms must be greater than 0")
+    if hold_last_ms < 0:
+        raise ValueError("hold_last_ms must be non-negative")
+
+    duration_ms = float(frame_ms) if frame_ms is not None else 1000.0 / fps
+    return list(range(n_frames)), duration_ms
+
+
+def set_gif_frame_durations(
+    path: str,
+    *,
+    frame_ms: float,
+    hold_last_ms: int,
+) -> None:
+    """Set GIF frame durations, with an exact final-frame hold in 10 ms units."""
+    with Image.open(path) as image:
+        loop = int(image.info.get("loop", 0))
+        frames = []
+        for index in range(image.n_frames):
+            image.seek(index)
+            frames.append(image.convert("RGBA"))
+
+    gif_frame_ms = max(10, int(round(frame_ms / 10.0)) * 10)
+    gif_hold_ms = (
+        max(10, int(round(hold_last_ms / 10.0)) * 10)
+        if hold_last_ms > 0
+        else gif_frame_ms
+    )
+    durations = [gif_frame_ms] * len(frames)
+    durations[-1] = gif_hold_ms
+
+    output_dir = os.path.dirname(os.path.abspath(path))
+    fd, temp_path = tempfile.mkstemp(dir=output_dir, suffix=".gif")
+    os.close(fd)
+    try:
+        frames[0].save(
+            temp_path,
+            save_all=True,
+            append_images=frames[1:],
+            duration=durations,
+            loop=loop,
+            disposal=2,
+            optimize=False,
+        )
+        os.replace(temp_path, path)
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
+def _direct_label_y_positions(
+    mean_y: float,
+    no_opposite_y: float,
+    *,
+    min_gap: float = 5.0,
+) -> tuple[float, float]:
+    """Keep the two right-edge labels legible within the 0–100% axis."""
+    mean_y = float(np.clip(mean_y, 0.0, 100.0))
+    no_opposite_y = float(np.clip(no_opposite_y, 0.0, 100.0))
+    if abs(mean_y - no_opposite_y) >= min_gap:
+        return mean_y, no_opposite_y
+
+    half_gap = min_gap / 2.0
+    center = float(
+        np.clip((mean_y + no_opposite_y) / 2.0, half_gap, 100.0 - half_gap)
+    )
+    if mean_y >= no_opposite_y:
+        return center + half_gap, center - half_gap
+    return center - half_gap, center + half_gap
+
+
 # --------------------------------------------------------------------------- #
 # Visualization functions
 # --------------------------------------------------------------------------- #
@@ -115,9 +213,9 @@ def plot_grid(
     # Grid lines
     rows, cols = mat.shape
     for x in np.arange(-0.5, cols, 1):
-        ax.axvline(x, color="#DDDDDD", linewidth=0.3)
+        ax.axvline(x, color=COLOR_GRID, linewidth=0.3)
     for y in np.arange(-0.5, rows, 1):
-        ax.axhline(y, color="#DDDDDD", linewidth=0.3)
+        ax.axhline(y, color=COLOR_GRID, linewidth=0.3)
 
     title = f"{title_prefix}Step {step}" if title_prefix else f"Step {step}"
     ax.set_title(title, fontsize=10, pad=4)
@@ -237,7 +335,10 @@ def save_animation(
     steps: list[int],
     df: pd.DataFrame,
     out_path: str,
-    fps: int = 5,
+    fps: float = 5,
+    frame_ms: int | None = None,
+    hold_last_ms: int = 0,
+    final_path: str | None = None,
 ) -> None:
     """Save an animation of grid evolution as a GIF."""
     fig, axes = plt.subplots(
@@ -257,86 +358,101 @@ def save_animation(
     )
     ax_grid.set_xticks([])
     ax_grid.set_yticks([])
-    # GIF only: outline cell-color swatches in black
-    anim_legend_patches = [
-        mpatches.Patch(facecolor=COLOR_A, edgecolor="black", linewidth=0.8,
-                       label="Group A"),
-        mpatches.Patch(facecolor=COLOR_B, edgecolor="black", linewidth=0.8,
-                       label="Group B"),
-        mpatches.Patch(facecolor=COLOR_EMPTY, edgecolor="black", linewidth=0.8,
-                       label="Vacant"),
-    ]
     ax_grid.legend(
-        handles=anim_legend_patches, loc="upper right",
-        fontsize=7, framealpha=0.85,
-        handlelength=1.0, handleheight=0.8,
+        handles=LEGEND_PATCHES,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.08),
+        ncol=3,
+        fontsize=9,
+        frameon=False,
     )
-    title_text = ax_grid.set_title(f"Step {steps[0]}", fontsize=10)
+    title_text = ax_grid.set_title(f"ステップ {steps[0]}", fontsize=12, color=COLOR_TEXT)
 
     # Grid lines
     rows, cols = matrices[0].shape
     for x in np.arange(-0.5, cols, 1):
-        ax_grid.axvline(x, color="#DDDDDD", linewidth=0.3)
+        ax_grid.axvline(x, color=COLOR_GRID, linewidth=0.3)
     for y in np.arange(-0.5, rows, 1):
-        ax_grid.axhline(y, color="#DDDDDD", linewidth=0.3)
+        ax_grid.axhline(y, color=COLOR_GRID, linewidth=0.3)
 
     # --- Right: incrementally drawn metrics time series ---
     ax_metrics.set_facecolor(COLOR_BG)
-    ax_metrics.set_xlabel("Step")
-    ax_metrics.set_ylabel("Ratio (%)")
-    ax_metrics.set_title("Metrics over Time")
-    ax_metrics.set_xlim(df["step"].min(), df["step"].max())
-    ax_metrics.set_ylim(0, 105)
-    ax_metrics.grid(True, alpha=0.3)
+    ax_metrics.set_xlabel("ステップ", color=COLOR_TEXT)
+    ax_metrics.set_ylabel("割合 (%)", color=COLOR_TEXT)
+    step_min = float(df["step"].min())
+    step_max = float(df["step"].max())
+    step_span = max(step_max - step_min, 1.0)
+    ax_metrics.set_xlim(step_min, step_max + 0.5)
+    ax_metrics.set_ylim(0, 100)
+    ax_metrics.grid(True, color=COLOR_GRID, linewidth=0.6)
 
-    line_all, = ax_metrics.plot([], [], color="#333333", lw=2,   label="Mean Same-Color Ratio")
-    line_a,   = ax_metrics.plot([], [], color=COLOR_A,   lw=1.5, linestyle="--", label="Group A")
-    line_b,   = ax_metrics.plot([], [], color=COLOR_B,   lw=1.5, linestyle="--", label="Group B")
-    line_noopp, = ax_metrics.plot([], [], color="#9C27B0", lw=1.5, linestyle=":",  label="No Opposite-Color Neighbors")
-    vline = ax_metrics.axvline(0, color="#888888", linewidth=0.8, linestyle="--")
-    ax_metrics.legend(fontsize=7, loc="lower right")
-
-    # Map steps to DataFrame indices
-    step_to_idx = {s: i for i, s in enumerate(df["step"].tolist())}
+    line_all, = ax_metrics.plot([], [], color=COLOR_TEXT, lw=2)
+    line_noopp, = ax_metrics.plot([], [], color=COLOR_MUTED, lw=1.7, linestyle=":")
+    label_all = ax_metrics.text(0, 0, "平均同色比率", color=COLOR_TEXT, fontsize=9, va="center")
+    label_noopp = ax_metrics.text(
+        0, 0, "異色近傍なしの割合", color=COLOR_MUTED, fontsize=9, va="center"
+    )
 
     def _init():
         im.set_data(matrices[0])
         line_all.set_data([], [])
-        line_a.set_data([], [])
-        line_b.set_data([], [])
         line_noopp.set_data([], [])
-        return im, line_all, line_a, line_b, line_noopp, vline, title_text
+        label_all.set_visible(False)
+        label_noopp.set_visible(False)
+        return im, line_all, line_noopp, label_all, label_noopp, title_text
 
     def _update(frame_idx: int):
         mat   = matrices[frame_idx]
         step  = steps[frame_idx]
         im.set_data(mat)
-        title_text.set_text(f"Step {step}")
+        title_text.set_text(f"ステップ {step}")
 
         # Draw metrics through the current step
         df_upto = df[df["step"] <= step]
         xs = df_upto["step"].values
-        line_all.set_data(xs, df_upto["avg_same_ratio"].values * 100)
-        line_a.set_data(xs, df_upto["avg_same_ratio_a"].values * 100)
-        line_b.set_data(xs, df_upto["avg_same_ratio_b"].values * 100)
-        line_noopp.set_data(xs, df_upto["pct_no_opposite"].values)
-        vline.set_xdata([step, step])
+        ys_all = df_upto["avg_same_ratio"].values * 100
+        ys_noopp = df_upto["pct_no_opposite"].values
+        line_all.set_data(xs, ys_all)
+        line_noopp.set_data(xs, ys_noopp)
+        label_x = float(xs[-1]) + min(0.08, step_span * 0.02)
+        label_all_y, label_noopp_y = _direct_label_y_positions(
+            float(ys_all[-1]), float(ys_noopp[-1])
+        )
+        label_all.set_position((label_x, label_all_y))
+        label_noopp.set_position((label_x, label_noopp_y))
+        label_all.set_visible(True)
+        label_noopp.set_visible(True)
 
-        return im, line_all, line_a, line_b, line_noopp, vline, title_text
+        return im, line_all, line_noopp, label_all, label_noopp, title_text
+
+    frame_indices, duration_ms = animation_timing(
+        len(matrices), fps=fps, frame_ms=frame_ms, hold_last_ms=hold_last_ms
+    )
 
     ani = animation.FuncAnimation(
         fig,
         _update,
-        frames=len(matrices),
+        frames=frame_indices,
         init_func=_init,
         blit=True,
-        interval=1000 // fps,
+        interval=duration_ms,
     )
 
-    fig.tight_layout()
-    ani.save(out_path, writer="pillow", fps=fps, dpi=120)
+    # Leave a small top margin for the grid title, reserve the right edge for
+    # direct labels, and crop the large gap that used to remain below the legend.
+    fig.tight_layout(pad=0.6, rect=[0, 0.02, 0.90, 0.96])
+    writer = animation.PillowWriter(fps=1000.0 / duration_ms)
+    ani.save(out_path, writer=writer, dpi=120)
+    set_gif_frame_durations(
+        out_path, frame_ms=duration_ms, hold_last_ms=hold_last_ms
+    )
+    _update(len(matrices) - 1)
+    if final_path is None:
+        final_path = os.path.join(os.path.dirname(out_path), "final.png")
+    fig.savefig(final_path, dpi=120, facecolor=COLOR_BG)
     plt.close(fig)
     print(f"  Saved: {out_path}")
+    print(f"  Saved: {final_path}")
 
 
 # --------------------------------------------------------------------------- #
@@ -367,6 +483,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--fps", type=int, default=5,
         help="Animation FPS (default: 5)"
+    )
+    p.add_argument(
+        "--frame_ms", "--frame-ms", type=int, default=None,
+        help="Milliseconds per animation frame (default: derive from --fps)",
+    )
+    p.add_argument(
+        "--hold_last_ms", "--hold-last-ms", type=int, default=0,
+        help="Total milliseconds to show the final frame (default: one frame)",
     )
     p.add_argument(
         "--no_animation", "--no-animation", action="store_true",
@@ -437,7 +561,10 @@ def main(argv: list[str] | None = None) -> None:
             stps = [stps[i] for i in idx]
         save_animation(mats, stps, df,
                        os.path.join(out_dir, "animation.gif"),
-                       fps=args.fps)
+                       fps=args.fps,
+                       frame_ms=args.frame_ms,
+                       hold_last_ms=args.hold_last_ms,
+                       final_path=os.path.join(out_dir, "final.png"))
     else:
         print("[5/5] Skipped animation")
 

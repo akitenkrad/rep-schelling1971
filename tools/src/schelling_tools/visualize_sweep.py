@@ -30,7 +30,6 @@ import json
 import os
 
 import matplotlib.animation as animation
-import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -43,20 +42,24 @@ from schelling_tools.sweep_summary import (
 )
 from schelling_tools.visualize import (
     CMAP,
-    COLOR_EMPTY,
+    COLOR_A,
+    COLOR_B,
+    COLOR_BG,
+    COLOR_GRID,
+    COLOR_MUTED,
+    COLOR_TEXT,
+    LEGEND_PATCHES,
     NORM,
+    animation_timing,
     load_all_snapshots,
+    set_gif_frame_durations,
 )
 
 # --------------------------------------------------------------------------- #
 # Color settings
 # --------------------------------------------------------------------------- #
-COLOR_BG = "#FAFAF8"
-
-COLOR_AVG_SAME = "#333333"
-COLOR_A = "#2196F3"
-COLOR_B = "#F44336"
-COLOR_PCT_NO_OPP = "#9C27B0"
+COLOR_AVG_SAME = COLOR_TEXT
+COLOR_PCT_NO_OPP = COLOR_MUTED
 COLOR_ITERATION = "#FF9800"
 COLOR_DISSIMILARITY = "#607D8B"
 
@@ -101,6 +104,37 @@ def load_sweep_config(sweep_dir: str) -> dict | None:
         with open(path) as f:
             return json.load(f)
     return None
+
+
+def _parse_grid_thresholds(value: str) -> list[float]:
+    """Parse a comma-separated list of thresholds for the grid animation."""
+    try:
+        thresholds = [float(item.strip()) for item in value.split(",") if item.strip()]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "--grid-thresholds must be a comma-separated list of numbers"
+        ) from exc
+    if not thresholds:
+        raise argparse.ArgumentTypeError("--grid-thresholds must not be empty")
+    return thresholds
+
+
+def _select_grid_thresholds(df: pd.DataFrame, thresholds: list[float]) -> pd.DataFrame:
+    """Select explicitly requested thresholds without changing other sweep plots."""
+    available = df["threshold"].astype(float).to_numpy()
+    missing = [
+        threshold
+        for threshold in thresholds
+        if not np.isclose(available, threshold, rtol=0.0, atol=1e-9).any()
+    ]
+    if missing:
+        values = ", ".join(f"{threshold:.2f}" for threshold in missing)
+        raise ValueError(f"grid thresholds are missing from the sweep: {values}")
+
+    mask = np.zeros(len(df), dtype=bool)
+    for threshold in thresholds:
+        mask |= np.isclose(available, threshold, rtol=0.0, atol=1e-9)
+    return df.loc[mask].copy()
 
 
 def make_subtitle(config: dict | None, df: pd.DataFrame) -> str:
@@ -497,7 +531,7 @@ def _enumerate_combos(
         n_cols = len(thresholds)
         # Rows: vacant_rate (increases top→bottom); columns: threshold (increases left→right)
         combo_keys = [(v, t) for v in vacant_rates for t in thresholds]
-        combo_labels = [f"τ={t:.3g}, vac={v:.3g}" for v, t in combo_keys]
+        combo_labels = [f"τ = {t:.2f}, 空セル率 = {v:.2f}" for v, t in combo_keys]
         return n_rows, n_cols, combo_keys, combo_labels
 
     # 1D: one parameter varies; obtain the fixed value of the other from df
@@ -510,7 +544,7 @@ def _enumerate_combos(
     if x_col == "threshold":
         fixed_vac = float(df["vacant_rate"].iloc[0])
         combo_keys = [(fixed_vac, t) for t in xs]
-        combo_labels = [f"τ={t:.3g}" for t in xs]
+        combo_labels = [f"τ = {t:.2f}" for t in xs]
     else:
         fixed_tau = float(df["threshold"].iloc[0])
         combo_keys = [(v, fixed_tau) for v in xs]
@@ -527,8 +561,12 @@ def save_grid_animation(
     *,
     seed: int | None = None,
     fps: float = 5,
+    frame_ms: int | None = None,
+    hold_last_ms: int = 0,
     max_frames: int = 0,
     subtitle: str = "",
+    final_path: str | None = None,
+    grid_thresholds: list[float] | None = None,
 ) -> bool:
     """Save a composite GIF that arranges grid-evolution animations for each
     parameter combination in a lattice.
@@ -539,7 +577,12 @@ def save_grid_animation(
     Returns:
         True: saved successfully / False: skipped because no snapshots are available
     """
-    available_seeds = sorted(int(s) for s in df["seed"].unique())
+    grid_df = (
+        _select_grid_thresholds(df, grid_thresholds)
+        if grid_thresholds is not None
+        else df
+    )
+    available_seeds = sorted(int(s) for s in grid_df["seed"].unique())
     if not available_seeds:
         print("  Warning: sweep_summary.csv does not contain seed. Skipping.")
         return False
@@ -553,7 +596,7 @@ def save_grid_animation(
         seed = available_seeds[0]
 
     n_rows, n_cols, combo_keys, combo_labels = _enumerate_combos(
-        df, sweep_type, sweep_cols, seed,
+        grid_df, sweep_type, sweep_cols, seed,
     )
 
     # Load snapshots for each cell
@@ -561,7 +604,7 @@ def save_grid_animation(
     missing: list[str] = []
     for vac, tau in combo_keys:
         label = _run_dir_name(tau, vac, seed)
-        snap_dir = _snapshots_dir_for(df, tau, vac, seed, sweep_dir)
+        snap_dir = _snapshots_dir_for(grid_df, tau, vac, seed, sweep_dir)
         if snap_dir is None or not os.path.isdir(snap_dir):
             cell_snapshots.append(None)
             missing.append(label)
@@ -606,9 +649,9 @@ def save_grid_animation(
 
     # Prepare the figure and axes
     cell_w = 2.6
-    cell_h = 2.4
+    cell_h = 2.15
     fig_w = max(6.0, n_cols * cell_w)
-    fig_h = max(4.0, n_rows * cell_h + 1.2)
+    fig_h = max(4.0, n_rows * cell_h + 0.8)
     fig, axes = plt.subplots(
         n_rows, n_cols, figsize=(fig_w, fig_h), facecolor=COLOR_BG, squeeze=False,
     )
@@ -616,7 +659,6 @@ def save_grid_animation(
     _ = (seed, subtitle)
 
     ims: list[plt.AxesImage | None] = []
-    titles: list[plt.Text | None] = []
     n_combos = len(combo_keys)
     for idx in range(n_rows * n_cols):
         r, c = divmod(idx, n_cols)
@@ -628,7 +670,6 @@ def save_grid_animation(
         if idx >= n_combos:
             ax.axis("off")
             ims.append(None)
-            titles.append(None)
             continue
 
         data = cell_snapshots[idx]
@@ -638,29 +679,22 @@ def save_grid_animation(
                 0.5, 0.5, "(no snapshots)", ha="center", va="center",
                 transform=ax.transAxes, fontsize=8, color="#999999",
             )
-            ax.set_title(label, fontsize=9)
+            ax.set_title(label, fontsize=14, color=COLOR_TEXT)
             ims.append(None)
-            titles.append(None)
             continue
 
-        mat0, step0 = cell_frame(idx, 0)
+        mat0, _ = cell_frame(idx, 0)
         im = ax.imshow(mat0, cmap=CMAP, norm=NORM, interpolation="nearest", aspect="equal")
-        title = ax.set_title(f"{label}\nstep {step0}", fontsize=8)
+        rows, cols = mat0.shape
+        for x in np.arange(-0.5, cols, 1):
+            ax.axvline(x, color=COLOR_GRID, linewidth=0.3)
+        for y in np.arange(-0.5, rows, 1):
+            ax.axhline(y, color=COLOR_GRID, linewidth=0.3)
+        ax.set_title(label, fontsize=14, color=COLOR_TEXT)
         ims.append(im)
-        titles.append(title)
 
-    # Draw the legend only once at the figure level
-    # GIF only: outline cell-color swatches in black
-    legend_patches = [
-        mpatches.Patch(facecolor=COLOR_A, edgecolor="black", linewidth=0.8,
-                       label="Group A"),
-        mpatches.Patch(facecolor=COLOR_B, edgecolor="black", linewidth=0.8,
-                       label="Group B"),
-        mpatches.Patch(facecolor=COLOR_EMPTY, edgecolor="black", linewidth=0.8,
-                       label="Vacant"),
-    ]
     fig.legend(
-        handles=legend_patches,
+        handles=LEGEND_PATCHES,
         loc="lower center",
         ncol=3,
         fontsize=8,
@@ -673,27 +707,38 @@ def save_grid_animation(
         for i, data in enumerate(cell_snapshots):
             if data is None or ims[i] is None:
                 continue
-            mat, step = cell_frame(i, frame_pos)
+            mat, _ = cell_frame(i, frame_pos)
             ims[i].set_data(mat)
-            titles[i].set_text(f"{combo_labels[i]}\nstep {step}")
             artists.append(ims[i])
-            artists.append(titles[i])
         return artists
+
+    frame_indices, duration_ms = animation_timing(
+        n_frames, fps=fps, frame_ms=frame_ms, hold_last_ms=hold_last_ms
+    )
 
     ani = animation.FuncAnimation(
         fig,
         _update,
-        frames=n_frames,
+        frames=frame_indices,
         blit=False,
-        interval=1000 // max(fps, 1),
+        interval=duration_ms,
     )
 
-    # Reserve space for two title lines per row (use more of the top edge because there is no suptitle)
-    fig.tight_layout(rect=[0, 0.05, 1, 0.98])
-    fig.subplots_adjust(hspace=0.45, wspace=0.15)
-    ani.save(out_path, writer="pillow", fps=fps, dpi=90)
+    # Reserve space for the shared legend and keep the three panel rows compact.
+    fig.tight_layout(rect=[0, 0.05, 1, 0.99])
+    fig.subplots_adjust(hspace=0.18, wspace=0.10)
+    writer = animation.PillowWriter(fps=1000.0 / duration_ms)
+    ani.save(out_path, writer=writer, dpi=90)
+    set_gif_frame_durations(
+        out_path, frame_ms=duration_ms, hold_last_ms=hold_last_ms
+    )
+    _update(n_frames - 1)
+    if final_path is None:
+        final_path = os.path.join(os.path.dirname(out_path), "final.png")
+    fig.savefig(final_path, dpi=90, facecolor=COLOR_BG)
     plt.close(fig)
     print(f"  Saved: {out_path}  ({n_frames} frames, {n_combos} cells, seed={seed})")
+    print(f"  Saved: {final_path}")
     return True
 
 
@@ -734,6 +779,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--fps", type=float, default=5,
         help="Grid animation FPS (default: 5)",
+    )
+    p.add_argument(
+        "--frame_ms", "--frame-ms", type=int, default=None,
+        help="Milliseconds per grid-animation frame (default: derive from --fps)",
+    )
+    p.add_argument(
+        "--hold_last_ms", "--hold-last-ms", type=int, default=0,
+        help="Total milliseconds to show the final frame (default: one frame)",
+    )
+    p.add_argument(
+        "--grid_thresholds", "--grid-thresholds", type=_parse_grid_thresholds, default=None,
+        help="Comma-separated thresholds included in the grid animation",
     )
     p.add_argument(
         "--max_frames", "--max-frames", type=int, default=0,
@@ -804,8 +861,12 @@ def main(argv: list[str] | None = None) -> None:
             os.path.join(out_dir, "animation.gif"),
             seed=args.grid_seed,
             fps=args.fps,
+            frame_ms=args.frame_ms,
+            hold_last_ms=args.hold_last_ms,
             max_frames=args.max_frames,
             subtitle=subtitle,
+            final_path=os.path.join(out_dir, "final.png"),
+            grid_thresholds=args.grid_thresholds,
         )
 
     print("---------------------------------------------------")
