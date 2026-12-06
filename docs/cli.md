@@ -63,15 +63,15 @@ cargo run --release -- run --rule bounded:3:6
 
 ### Move operation mode (`--move-mode`)
 
-The paper distinguishes two operation forms for how agents relocate.
+Selects which agents move. The paper's rule is `standard`; `strict` is an extension added in this repository.
 
 | Mode | Meaning | Paper figure |
 |------|---------|--------------|
 | `standard` | Lenient operation: only dissatisfied agents move (default) | Fig. 9–14 |
-| `strict` | Strict operation: in addition to dissatisfied agents, satisfied agents also make speculative moves to any vacant cell that strictly increases their same-color ratio | Fig. 8 |
+| `strict` | Extension of this repository: in addition to dissatisfied agents, satisfied agents also make speculative moves to any vacant cell that strictly increases their same-color ratio | None (the paper's Fig. 8 differs only in the order of moves, not in this operation) |
 
 ```bash
-# Strict operation (Fig. 8): much sharper separation than lenient operation
+# Strict operation: much sharper separation than lenient operation
 cargo run --release -- run --threshold 0.5 --move-mode strict
 ```
 

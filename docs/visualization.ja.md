@@ -14,6 +14,9 @@ uv run schelling-tools visualize
 # アニメーションのフレーム数を制限して高速生成
 uv run schelling-tools visualize --max_frames 30 --fps 8
 
+# 1 フレーム 800 ms，最終フレームを 3 秒止める
+uv run schelling-tools visualize --frame_ms 800 --hold_last_ms 3000
+
 # アニメーションをスキップして静止画のみ生成
 uv run schelling-tools visualize --no_animation
 
@@ -29,7 +32,8 @@ uv run schelling-tools visualize --results_dir "$(runvault path --experiment sch
 
 ```
 <results_root>/<experiment>/figures/<run_slug>/
-├── animation.gif          ← グリッド進化のアニメーション
+├── animation.gif          ← グリッド進化と指標の推移のアニメーション
+├── final.png              ← animation.gif の最終フレームと同じ絵
 ├── initial_state.png      ← 初期状態のグリッド
 ├── final_state.png        ← 最終状態のグリッド
 ├── comparison.png         ← 初期・中間・最終の3ショット比較
@@ -58,6 +62,9 @@ uv run schelling-tools visualize-sweep --sweep_dir "$(runvault path --experiment
 | `--no_grid_animation` | off | パラメータ組み合わせ別グリッドアニメーションの生成をスキップ |
 | `--grid_seed` | 先頭シード | グリッドアニメーションで使用する seed |
 | `--fps` | 5 | グリッドアニメーションの FPS |
+| `--frame_ms` | `--fps` から算出 | 1 フレームの表示時間 (ms)．指定すると `--fps` より優先 |
+| `--hold_last_ms` | 1 フレーム分 | 最終フレームを表示する合計時間 (ms) |
+| `--grid_thresholds` | すべての閾値 | グリッドアニメーションに含める閾値 (カンマ区切り．例: `0.25,0.30,0.70`) |
 | `--max_frames` | 0 (全フレーム) | グリッドアニメーションの最大フレーム数 |
 
 **出力ファイル（スイープ）:**

@@ -17,6 +17,9 @@ uv run schelling-tools visualize --max_frames 30 --fps 8
 # Skip the animation and generate static images only
 uv run schelling-tools visualize --no_animation
 
+# 800 ms per frame, hold the final frame for 3 seconds
+uv run schelling-tools visualize --frame_ms 800 --hold_last_ms 3000
+
 # Visualize a specific run
 uv run schelling-tools visualize --results_dir "$(runvault path --experiment schelling --latest --subcommand run)"
 ```
@@ -30,6 +33,7 @@ Figures go *outside* the run directory, in `<results_root>/<experiment>/figures/
 ```
 <results_root>/<experiment>/figures/<run_slug>/
 ├── animation.gif          # animation of the grid evolution
+├── final.png              # same picture as the last frame of animation.gif
 ├── initial_state.png      # grid at the initial state
 ├── final_state.png        # grid at the final state
 ├── comparison.png         # 3-shot comparison: initial / middle / final
@@ -58,6 +62,9 @@ uv run schelling-tools visualize-sweep --sweep_dir "$(runvault path --experiment
 | `--no_grid_animation` | off | Skip generating the per-combination grid animation |
 | `--grid_seed` | first seed | Seed used for the grid animation |
 | `--fps` | 5 | FPS of the grid animation |
+| `--frame_ms` | derived from `--fps` | Milliseconds per frame; overrides `--fps` when given |
+| `--hold_last_ms` | one frame | Total milliseconds to show the final frame |
+| `--grid_thresholds` | all thresholds | Thresholds included in the grid animation (comma-separated, e.g. `0.25,0.30,0.70`) |
 | `--max_frames` | 0 (all frames) | Maximum number of frames for the grid animation |
 
 **Output files (sweep):**

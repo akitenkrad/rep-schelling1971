@@ -33,7 +33,7 @@ uv run schelling-tools reproduce --skip-build
 |-----|--------|----------|-------------|
 | `fig11_tau_one_third` | Fig. 11 | τ=1/3, equal numbers | avg_same 65–75% |
 | `fig09_tau_one_half_lenient` | Fig. 9 | τ=1/2, equal numbers (lenient) | avg_same 80–83% |
-| `fig08_tau_one_half_strict` | Fig. 8 | τ=1/2, equal numbers, strict operation (`--move-mode strict`) | avg_same 89–91% |
+| `fig08_tau_one_half_strict` | Fig. 8 | τ=1/2, equal numbers, `--move-mode strict` (differs from the paper's procedure; see Notes) | same-color share counting oneself 89–91% |
 | `fig12_unequal_two_to_one` | Fig. 12 | τ=1/3, unequal numbers 97:49, `best-local` strategy | minority >80% |
 | `fig16_congregationist_min_same_3` | Fig. 16 | `min-same:3` | avg_same ≈75%, no opposite-color neighbors ≈38% |
 | `fig17_integrationist_bounded_3_6` | Fig. 17 | `bounded:3:6` | qualitative report: dead-space formation, hard to converge |
@@ -77,7 +77,7 @@ The former four-way classification (`in_tipping_only` / `out_tipping_only` / `bo
 
 ## Notes
 
-- **Fig. 8 (strict operation)** is run with `--move-mode strict`, where satisfied agents also make speculative moves toward more homogeneous neighborhoods. This sharpens separation far beyond the lenient Fig. 9 case; under τ=1/2 it tends toward near-complete separation, which sits above the paper's reported 89–91%.
+- **Fig. 8** in the paper uses the same rule and the same initial distribution as Fig. 9; **only the order of moves differs** (Fig. 8 works from the upper left, Fig. 9 from the center outwards; paper p.156). The paper has no operation in which satisfied agents also move. The preset `fig08_tau_one_half_strict` runs this repository's own `--move-mode strict`, so it is a reference experiment on how far separation can go (near-complete at τ=1/2), not a reproduction of the paper's Fig. 8. The paper's 89–91% also counts each person as part of their own neighborhood (p.158), a different definition from `avg_same`, so the two are not directly comparable.
 - **Fig. 22 (limiting numbers)**: admitting only the 40 most tolerant W is the same as treating the remaining 60 as having tolerance 0 (paper p. 174). The W schedule is therefore `piecewise:pop_max=100:points=0/60,3/60,5/100`: 60 people at R = 0 and the 40 admitted W uniform on R ∈ [3, 5]. W's reaction curve drops vertically at W = 40, and the stable mix sits on that vertical stretch.
 - **Fig. 12 (unequal numbers)** is run with `--move-strategy best-local`, which lets the minority coalesce into the most homogeneous available block. This raises the minority-cluster ratio close to the paper's > 80% (versus roughly 55–67% under the `nearest` strategy).
 - **Fig. 17 does not provide quantitative values in the paper**, so instead of a numerical comparison we confirm the paper's behavior via the convergence-step behavior (integrationist preferences are hard to converge).

@@ -33,7 +33,7 @@ uv run schelling-tools reproduce --skip-build
 |---|---|---|---|
 | `fig11_tau_one_third` | Fig. 11 | τ=1/3, 等数 | avg_same 65–75% |
 | `fig09_tau_one_half_lenient` | Fig. 9 | τ=1/2, 等数（緩運用） | avg_same 80–83% |
-| `fig08_tau_one_half_strict` | Fig. 8 | τ=1/2, 等数, 厳格運用（`--move-mode strict`） | avg_same 89–91% |
+| `fig08_tau_one_half_strict` | Fig. 8 | τ=1/2, 等数, `--move-mode strict`（論文の手順とは異なる．注記を参照） | 自分を含めた同色比率 89–91% |
 | `fig12_unequal_two_to_one` | Fig. 12 | τ=1/3, 不等数 97:49, `best-local` 戦略 | 少数派 >80% |
 | `fig16_congregationist_min_same_3` | Fig. 16 | `min-same:3` | avg_same ≈75%, 異色近隣なし ≈38% |
 | `fig17_integrationist_bounded_3_6` | Fig. 17 | `bounded:3:6` | 定性報告: dead space形成・収束困難 |
@@ -77,7 +77,7 @@ uv run schelling-tools reproduce --skip-build
 
 ## 注記
 
-- **Fig. 8（厳格運用）** は `--move-mode strict` で実行し，満足エージェントもより同質な近隣へ投機的に移動します．緩運用の Fig. 9 よりはるかに鋭い分離が起こり，τ=1/2 ではほぼ完全分離へ向かう傾向があり，論文値 89–91% を上回ります．
+- **Fig. 8** は，論文では Fig. 9 と同じ規則・同じ初期配置で，**動かす順序だけを変えた**均衡です（Fig. 8 は左上から，Fig. 9 は中央から外側へ．論文 p.156）．満足したエージェントも動く運用は論文にありません．プリセット `fig08_tau_one_half_strict` は本実装で足した `--move-mode strict` で動かすので，論文の Fig. 8 の再現ではなく，分離がどこまで進むかを見る参考の実験です（τ=1/2 ではほぼ完全分離に達します）．また論文の 89–91% は自分自身を近傍に含めて数えた値で（p.158），`avg_same` とは定義が違うため，直接は比べられません．
 - **Fig. 22（人数の制限）**: 最も寛容な 40 人の W だけを入れることは，残りの 60 人を許容限界 0 として扱うのと同じです（論文 p.174）．そのため W の分布は `piecewise:pop_max=100:points=0/60,3/60,5/100` とし，60 人が R=0，入れる 40 人が R∈[3, 5] に一様に分布します．W の反応曲線は W=40 で垂直に落ち，安定混合はその垂直部分の上にあります．
 - **Fig. 12（不等数）** は `--move-strategy best-local` で実行し，少数派が最も同質な区画へ寄り集まります．これにより少数派クラスタ比率が論文値 > 80% に近づきます（`nearest` 戦略のおよそ 55–67% に対して）．
 - **Fig. 17 は論文が定量値を示していない**ため，数値比較ではなく収束ステップ数の挙動（統合選好は収束困難）で論文挙動を確認します．
