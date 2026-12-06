@@ -110,12 +110,13 @@ pub fn run_observed(cfg: &Config, on_decision: DecisionObserver) -> SimulationRe
     let (index, colors) = init_world(cfg, &mut init_rng);
 
     // Build the world state and engine (with an engine RNG derived under a separate label).
-    let world = SchellingWorld::with_modes(
+    let world = SchellingWorld::with_modes_and_metric(
         index,
         colors,
         cfg.rule,
         cfg.move_mode,
         cfg.move_strategy,
+        cfg.metric,
         cfg.max_iterations as u64,
     );
     let mut sim = SimulationBuilder::new(world)
@@ -211,6 +212,7 @@ pub fn save_snapshot(world: &SchellingWorld, step: usize, dir: &str) {
 mod tests {
     use super::*;
     use crate::config::{MoveMode, MoveStrategy, SatisfactionRule};
+    use socsim_grid::Metric;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Allocates a unique output directory for a test.
@@ -238,6 +240,7 @@ mod tests {
             rule: SatisfactionRule::Ratio { threshold: 0.5 },
             move_mode: MoveMode::Standard,
             move_strategy: MoveStrategy::Nearest,
+            metric: Metric::Chebyshev,
             max_iterations: 200,
             seed: Some(42),
             snapshot_interval: 0, // Minimize I/O.

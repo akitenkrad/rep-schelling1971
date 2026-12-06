@@ -31,6 +31,8 @@ pub struct SchellingWorld {
     pub move_mode: MoveMode,
     /// Destination-selection strategy (Nearest / BestLocal).
     pub move_strategy: MoveStrategy,
+    /// Distance metric used to order candidate destinations.
+    pub metric: Metric,
 }
 
 impl SchellingWorld {
@@ -73,6 +75,27 @@ impl SchellingWorld {
         move_strategy: MoveStrategy,
         t_max: u64,
     ) -> Self {
+        Self::with_modes_and_metric(
+            index,
+            colors,
+            rule,
+            move_mode,
+            move_strategy,
+            Metric::Chebyshev,
+            t_max,
+        )
+    }
+
+    /// Constructs world state with explicit movement mode, destination strategy, and distance metric.
+    pub fn with_modes_and_metric(
+        index: GridIndex,
+        colors: BTreeMap<AgentId, Cell>,
+        rule: SatisfactionRule,
+        move_mode: MoveMode,
+        move_strategy: MoveStrategy,
+        metric: Metric,
+        t_max: u64,
+    ) -> Self {
         SchellingWorld {
             clock: SimClock::new(t_max),
             index,
@@ -80,6 +103,7 @@ impl SchellingWorld {
             rule,
             move_mode,
             move_strategy,
+            metric,
         }
     }
 
@@ -207,12 +231,13 @@ impl SchellingWorld {
         self.rule.evaluate(same, total)
     }
 
-    /// Scans vacant cells from `from` in nearest-first (Chebyshev-distance) order and returns the
+    /// Scans vacant cells from `from` in nearest-first order for the configured metric and returns the
     /// first cell where the agent would be satisfied after moving.
     ///
     /// Starting from the row-major order returned by [`GridIndex::vacant_cells`], vacant cells are
-    /// **stably sorted** by Chebyshev distance (integer distances preserve row-major order among
-    /// ties). This matches the previous implementation's `sort_by_key(chebyshev)` behavior.
+    /// **stably sorted** by distance (integer distances preserve row-major order among ties).
+    /// The default Chebyshev metric matches the previous implementation's
+    /// `sort_by_key(chebyshev)` behavior.
     ///
     /// Because the innermost scan (satisfaction testing for each vacant cell) is concentrated here,
     /// one neighbor buffer is allocated and reused across all candidates, eliminating per-candidate
@@ -220,8 +245,8 @@ impl SchellingWorld {
     pub fn nearest_satisfying_vacant(&self, from: (usize, usize)) -> Option<(usize, usize)> {
         let mut vacants = self.index.vacant_cells();
         vacants.sort_by(|&a, &b| {
-            let da = self.index.grid().distance(Metric::Chebyshev, from, a);
-            let db = self.index.grid().distance(Metric::Chebyshev, from, b);
+            let da = self.index.grid().distance(self.metric, from, a);
+            let db = self.index.grid().distance(self.metric, from, b);
             da.partial_cmp(&db).unwrap()
         });
         let mut buf = Vec::new();
@@ -292,7 +317,7 @@ impl SchellingWorld {
     ///
     /// Finds the nearest vacant cell that strictly exceeds the current same-color ratio at `from`
     /// while keeping the agent satisfied after the move. Returns `None` if there is no candidate.
-    /// As in `nearest_satisfying_vacant`, cells are stably sorted by Chebyshev distance before the
+    /// As in `nearest_satisfying_vacant`, cells are stably sorted by the configured distance before the
     /// scan, so the first row-major candidate is chosen among equal-distance cells (deterministic).
     ///
     /// Requiring a "strict improvement" prevents lateral moves with unchanged ratios, so the number
@@ -303,8 +328,8 @@ impl SchellingWorld {
         let current = self.same_color_ratio_buf(from.0, from.1, &mut buf);
         let mut vacants = self.index.vacant_cells();
         vacants.sort_by(|&a, &b| {
-            let da = self.index.grid().distance(Metric::Chebyshev, from, a);
-            let db = self.index.grid().distance(Metric::Chebyshev, from, b);
+            let da = self.index.grid().distance(self.metric, from, a);
+            let db = self.index.grid().distance(self.metric, from, b);
             da.partial_cmp(&db).unwrap()
         });
         const EPS: f64 = 1e-9;
@@ -327,5 +352,74 @@ impl WorldState for SchellingWorld {
 
     fn clock_mut(&mut self) -> &mut SimClock {
         &mut self.clock
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use socsim_grid::{Boundary, Grid};
+
+    fn grid_with_vacancies(
+        vacancies: &[(usize, usize)],
+    ) -> (GridIndex, BTreeMap<AgentId, Cell>) {
+        let mut index = GridIndex::new(Grid::new(5, 5, Boundary::Fixed));
+        let mut colors = BTreeMap::new();
+        let mut next_id = 0;
+        for r in 0..5 {
+            for c in 0..5 {
+                if vacancies.contains(&(r, c)) {
+                    continue;
+                }
+                let id = AgentId(next_id);
+                index.place(id, r, c).unwrap();
+                colors.insert(id, Cell::GroupA);
+                next_id += 1;
+            }
+        }
+        (index, colors)
+    }
+
+    fn world_with_metric(vacancies: &[(usize, usize)], metric: Metric) -> SchellingWorld {
+        let (index, colors) = grid_with_vacancies(vacancies);
+        SchellingWorld::with_modes_and_metric(
+            index,
+            colors,
+            SatisfactionRule::MinSame { min_same: 0 },
+            MoveMode::Standard,
+            MoveStrategy::Nearest,
+            metric,
+            1,
+        )
+    }
+
+    #[test]
+    fn manhattan_metric_changes_nearest_destination_order() {
+        let vacancies = [(0, 0), (0, 2)];
+        let chebyshev = world_with_metric(&vacancies, Metric::Chebyshev);
+        let manhattan = world_with_metric(&vacancies, Metric::Manhattan);
+
+        assert_eq!(chebyshev.nearest_satisfying_vacant((2, 2)), Some((0, 0)));
+        assert_eq!(manhattan.nearest_satisfying_vacant((2, 2)), Some((0, 2)));
+    }
+
+    #[test]
+    fn default_constructor_preserves_chebyshev_destination_order() {
+        let (index, colors) = grid_with_vacancies(&[(0, 0), (0, 2)]);
+        let world = SchellingWorld::new(
+            index,
+            colors,
+            SatisfactionRule::MinSame { min_same: 0 },
+            1,
+        );
+
+        assert_eq!(world.nearest_satisfying_vacant((2, 2)), Some((0, 0)));
+    }
+
+    #[test]
+    fn manhattan_ties_keep_row_major_order() {
+        let world = world_with_metric(&[(0, 2), (2, 0)], Metric::Manhattan);
+
+        assert_eq!(world.nearest_satisfying_vacant((2, 2)), Some((0, 2)));
     }
 }

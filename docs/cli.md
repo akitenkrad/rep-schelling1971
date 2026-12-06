@@ -34,6 +34,7 @@ cargo run --release -- run \
 | `--rule` | — | Satisfaction rule string (see below) |
 | `--move-mode` | `standard` | Move operation mode (see below): `standard` or `strict` |
 | `--move-strategy` | `nearest` | Move-target selection: `nearest` or `best-local` |
+| `--metric` | `chebyshev` | Distance used to order move targets: `chebyshev` or `manhattan` |
 | `--vacant-rate` | 0.30 | Vacancy rate |
 | `--seed` | — | Random seed |
 | `--snapshot-interval` | 1 | Snapshot save interval (0 = do not save) |
@@ -94,6 +95,17 @@ cargo run --release -- run --n-a 97 --n-b 49 --threshold 0.333 --move-strategy b
 
 `--move-mode` and `--move-strategy` are independent and may be combined. The `sweep` subcommand always uses `standard` / `nearest`.
 
+### Movement distance (`--metric`)
+
+`--metric` selects the distance used to order candidate destinations. `chebyshev` is the default
+and preserves the existing results. `manhattan` is available for sensitivity checks. Candidate
+cells at the same distance retain row-major order under either metric.
+
+```bash
+# Order candidate destinations by Manhattan distance
+cargo run --release -- run --threshold 0.5 --metric manhattan
+```
+
 **Output files:**
 
 Each execution is saved as a runvault run directory. The run directory *is* the output location, so no `latest` symlink to a timestamped directory is created. Ask `runvault` for the most recent completed run:
@@ -144,6 +156,9 @@ cargo run --release -- sweep --threshold 0.1:0.9:0.1 --seeds 42,123,456
 
 # Sweep with a different grid size
 cargo run --release -- sweep --threshold 0.1:0.9:0.1 --rows 20 --cols 20
+
+# Use Manhattan distance for every condition in the sweep
+cargo run --release -- sweep --threshold 0.1:0.9:0.1 --metric manhattan
 ```
 
 **Sweep options:**
@@ -155,6 +170,7 @@ cargo run --release -- sweep --threshold 0.1:0.9:0.1 --rows 20 --cols 20
 | `--rows` | 13 | Grid rows |
 | `--cols` | 16 | Grid columns |
 | `--seeds` | 42 | Comma-separated random seeds |
+| `--metric` | `chebyshev` | Distance used to order move targets: `chebyshev` or `manhattan` |
 | `--max-iterations` | 500 | Maximum number of iterations |
 | `--snapshot-interval` | 0 | Snapshot save interval (0 = do not save) |
 | `--output-dir` | `results` | Base output directory |

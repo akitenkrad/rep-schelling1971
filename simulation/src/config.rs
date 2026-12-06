@@ -1,3 +1,5 @@
+use socsim_grid::Metric;
+
 /// Satisfaction rules corresponding to the three preference forms in Schelling (1971).
 ///
 /// - `Ratio`         : Satisfied when the same-color neighbor ratio meets or exceeds the threshold (default segregation form, Fig. 7-14)
@@ -76,8 +78,8 @@ impl MoveMode {
 
 /// Destination-selection strategy that determines which satisfactory vacant cell a dissatisfied agent moves to.
 ///
-/// - `Nearest`   : Moves to the first satisfactory vacant cell found at the shortest Chebyshev distance
-///   (existing behavior). Default for Schelling's lattice diagrams Fig.7–14.
+/// - `Nearest`   : Moves to the first satisfactory vacant cell found at the shortest configured distance.
+///   The default Chebyshev metric preserves the existing behavior for Schelling's lattice diagrams Fig.7–14.
 /// - `BestLocal` : Moves to the cell with the highest post-move same-color ratio among all satisfactory vacant cells.
 ///   Because the minority gathers in the "most homogeneous area," the minority cluster
 ///   ratio for unequal numbers (Fig.12) approaches the paper's value (>80%). Ties are resolved by
@@ -111,6 +113,24 @@ impl MoveStrategy {
     }
 }
 
+/// Parses the distance metric used to order movement destinations.
+pub fn parse_movement_metric(s: &str) -> Option<Metric> {
+    match s {
+        "chebyshev" => Some(Metric::Chebyshev),
+        "manhattan" => Some(Metric::Manhattan),
+        _ => None,
+    }
+}
+
+/// Stable label used by CLI output and run metadata.
+pub fn movement_metric_label(metric: Metric) -> &'static str {
+    match metric {
+        Metric::Chebyshev => "chebyshev",
+        Metric::Manhattan => "manhattan",
+        Metric::Euclidean => "euclidean",
+    }
+}
+
 /// Simulation configuration
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -128,6 +148,8 @@ pub struct Config {
     pub move_mode: MoveMode,
     /// Destination-selection strategy (Nearest = existing / BestLocal = Fig.12 cluster improvement)
     pub move_strategy: MoveStrategy,
+    /// Distance metric used to order candidate destinations
+    pub metric: Metric,
     /// Maximum number of iterations
     pub max_iterations: usize,
     /// Random seed (random when None)
@@ -160,10 +182,22 @@ impl Default for Config {
             },
             move_mode: MoveMode::Standard,
             move_strategy: MoveStrategy::Nearest,
+            metric: Metric::Chebyshev,
             max_iterations: 500,
             seed: Some(42),
             snapshot_interval: 1,
             output_dir: "results".to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use socsim_grid::Metric;
+
+    #[test]
+    fn default_movement_metric_is_chebyshev() {
+        assert_eq!(Config::default().metric, Metric::Chebyshev);
     }
 }

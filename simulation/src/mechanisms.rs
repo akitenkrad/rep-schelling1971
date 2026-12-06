@@ -9,7 +9,7 @@
 //!    Agents made dissatisfied by another agent's move during the step do not move in that step.
 //! 2. An eligible agent is skipped if it is already satisfied when processed, for example because
 //!    another agent's move satisfied it.
-//! 3. If dissatisfied, it searches vacant cells in ascending Chebyshev distance and moves to the
+//! 3. If dissatisfied, it searches vacant cells in ascending configured distance and moves to the
 //!    first cell where it would be satisfied.
 //!
 //! This preserves `n_moved <= n_dissatisfied(at the start of the step)`.
@@ -37,7 +37,7 @@ use crate::world::SchellingWorld;
 /// Observer called once for each movement decision for one agent.
 ///
 /// Time is spent on **individual movement decisions**, not steps. Because each dissatisfied agent
-/// scans vacant cells in ascending Chebyshev distance, the cost of one decision grows with grid
+/// scans vacant cells in ascending configured distance, the cost of one decision grows with grid
 /// area. Measurements: a 400x400 `run` took 70.6 seconds but only 8 steps to converge (8.8 seconds
 /// per step). A 600x600 run did not finish after 20 minutes, with each step taking minutes. A
 /// step-based counter therefore remains unchanged throughout that time.

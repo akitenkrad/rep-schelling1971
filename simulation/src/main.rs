@@ -11,7 +11,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clap::{Parser, Subcommand};
-use config::{Config, MoveMode, MoveStrategy, SatisfactionRule};
+use config::{
+    movement_metric_label, parse_movement_metric, Config, MoveMode, MoveStrategy,
+    SatisfactionRule,
+};
 use mechanisms::DecisionObserver;
 use runvault::{Lineage, Run, RunOptions, Stage};
 use simulation::{run as run_simulation, run_observed as run_simulation_observed};
@@ -97,6 +100,14 @@ struct RunArgs {
     #[arg(long, default_value = "nearest")]
     move_strategy: String,
 
+    /// Distance metric used to order movement destinations: "chebyshev" (existing behavior) / "manhattan".
+    #[arg(
+        long,
+        default_value = "chebyshev",
+        value_parser = ["chebyshev", "manhattan"]
+    )]
+    metric: String,
+
     /// Maximum number of iterations
     #[arg(long, default_value_t = 500)]
     max_iterations: usize,
@@ -135,6 +146,14 @@ struct SweepArgs {
     /// Comma-separated random seeds (e.g., "42,123,456")
     #[arg(long, default_value = "42")]
     seeds: String,
+
+    /// Distance metric used to order movement destinations: "chebyshev" (existing behavior) / "manhattan".
+    #[arg(
+        long,
+        default_value = "chebyshev",
+        value_parser = ["chebyshev", "manhattan"]
+    )]
+    metric: String,
 
     /// Maximum number of iterations
     #[arg(long, default_value_t = 500)]
@@ -751,6 +770,7 @@ struct SweepConfigJson {
     rows: usize,
     cols: usize,
     seeds: Vec<u64>,
+    metric: &'static str,
     max_iterations: usize,
     snapshot_interval: usize,
 }
@@ -766,6 +786,7 @@ struct RunConfigJson {
     rule_kind: &'static str,
     move_mode: &'static str,
     move_strategy: &'static str,
+    metric: &'static str,
     threshold: Option<f64>,
     min_same: Option<usize>,
     max_same: Option<usize>,
@@ -796,6 +817,7 @@ fn run_config_json(cfg: &Config, vacant_rate: f64) -> RunConfigJson {
         rule_kind,
         move_mode: cfg.move_mode.label(),
         move_strategy: cfg.move_strategy.label(),
+        metric: movement_metric_label(cfg.metric),
         threshold,
         min_same,
         max_same,
@@ -890,6 +912,13 @@ fn cmd_run(args: RunArgs, scratch: bool) {
         )
     });
 
+    let metric = parse_movement_metric(&args.metric).unwrap_or_else(|| {
+        panic!(
+            "unsupported metric: \"{}\" (chebyshev / manhattan)",
+            args.metric
+        )
+    });
+
     // Materialize the seed before recording it. If the simulation falls back to
     // rand::random when --seed is omitted, the seed actually used is not recorded anywhere.
     let seed = args.seed.unwrap_or_else(rand::random::<u64>);
@@ -902,6 +931,7 @@ fn cmd_run(args: RunArgs, scratch: bool) {
         rule,
         move_mode,
         move_strategy,
+        metric,
         max_iterations: args.max_iterations,
         seed: Some(seed),
         snapshot_interval: args.snapshot_interval,
@@ -987,6 +1017,12 @@ fn cmd_run(args: RunArgs, scratch: bool) {
 // ---------------------------------------------------------------------------
 
 fn cmd_sweep(args: SweepArgs, scratch: bool) {
+    let metric = parse_movement_metric(&args.metric).unwrap_or_else(|| {
+        panic!(
+            "unsupported metric: \"{}\" (chebyshev / manhattan)",
+            args.metric
+        )
+    });
     let thresholds = parse_range(&args.threshold);
     let vacant_rates = parse_range(&args.vacant_rate);
     let seeds: Vec<u64> = args
@@ -1025,6 +1061,7 @@ fn cmd_sweep(args: SweepArgs, scratch: bool) {
         rows: args.rows,
         cols: args.cols,
         seeds: seeds.clone(),
+        metric: movement_metric_label(metric),
         max_iterations: args.max_iterations,
         snapshot_interval: args.snapshot_interval,
     };
@@ -1092,6 +1129,7 @@ fn cmd_sweep(args: SweepArgs, scratch: bool) {
             },
             move_mode: MoveMode::Standard,
             move_strategy: MoveStrategy::Nearest,
+            metric,
             max_iterations: args.max_iterations,
             seed: Some(combo.seed),
             snapshot_interval: args.snapshot_interval,
@@ -1242,6 +1280,44 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_and_sweep_cli_accept_movement_metric() {
+        let run = Cli::parse_from(["schelling", "run", "--metric", "manhattan"]);
+        let Some(Commands::Run(run_args)) = run.command else {
+            panic!("expected run");
+        };
+        assert_eq!(run_args.metric, "manhattan");
+
+        let sweep = Cli::parse_from(["schelling", "sweep", "--metric", "manhattan"]);
+        let Some(Commands::Sweep(sweep_args)) = sweep.command else {
+            panic!("expected sweep");
+        };
+        assert_eq!(sweep_args.metric, "manhattan");
+    }
+
+    #[test]
+    fn movement_metric_defaults_to_chebyshev() {
+        let run = Cli::parse_from(["schelling", "run"]);
+        let Some(Commands::Run(run_args)) = run.command else {
+            panic!("expected run");
+        };
+        assert_eq!(run_args.metric, "chebyshev");
+
+        let sweep = Cli::parse_from(["schelling", "sweep"]);
+        let Some(Commands::Sweep(sweep_args)) = sweep.command else {
+            panic!("expected sweep");
+        };
+        assert_eq!(sweep_args.metric, "chebyshev");
+    }
+
+    #[test]
+    fn unsupported_movement_metric_is_rejected_by_cli() {
+        assert!(Cli::try_parse_from(["schelling", "run", "--metric", "euclidean"]).is_err());
+        assert!(
+            Cli::try_parse_from(["schelling", "sweep", "--metric", "euclidean"]).is_err()
+        );
+    }
 
     #[test]
     fn parse_linear_and_affine() {

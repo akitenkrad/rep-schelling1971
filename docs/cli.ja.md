@@ -34,6 +34,7 @@ cargo run --release -- run \
 | `--rule` | — | 満足判定ルール文字列（後述） |
 | `--move-mode` | `standard` | 移動運用モード（後述）: `standard` / `strict` |
 | `--move-strategy` | `nearest` | 移動先選択戦略: `nearest` / `best-local` |
+| `--metric` | `chebyshev` | 移動先を並べる距離: `chebyshev` / `manhattan` |
 | `--vacant-rate` | 0.30 | 空き地率 |
 | `--seed` | — | 乱数シード |
 | `--snapshot-interval` | 1 | スナップショット保存間隔（0=保存しない） |
@@ -94,6 +95,15 @@ cargo run --release -- run --n-a 97 --n-b 49 --threshold 0.333 --move-strategy b
 
 `--move-mode` と `--move-strategy` は独立で，併用できます．`sweep` サブコマンドは常に `standard` / `nearest` を用います．
 
+### 移動距離 (`--metric`)
+
+`--metric` は移動先候補を並べる距離を切り替えます．既定の `chebyshev` は従来の結果を維持します．感度確認には `manhattan` を指定できます．どちらの距離でも，同距離のセルは行優先順を維持します．
+
+```bash
+# 移動先候補をマンハッタン距離で並べる
+cargo run --release -- run --threshold 0.5 --metric manhattan
+```
+
 **出力ファイル:**
 
 各実行は runvault の run ディレクトリとして保存されます．run ディレクトリが出力先そのものなので，タイムスタンプ付きの `latest` シンボリックリンクは作りません．直近の完了 run のパスは `runvault` に聞きます．
@@ -144,6 +154,9 @@ cargo run --release -- sweep --threshold 0.1:0.9:0.1 --seeds 42,123,456
 
 # グリッドサイズを変更してスイープ
 cargo run --release -- sweep --threshold 0.1:0.9:0.1 --rows 20 --cols 20
+
+# 全条件でマンハッタン距離を使う
+cargo run --release -- sweep --threshold 0.1:0.9:0.1 --metric manhattan
 ```
 
 **sweep オプション:**
@@ -155,6 +168,7 @@ cargo run --release -- sweep --threshold 0.1:0.9:0.1 --rows 20 --cols 20
 | `--rows` | 13 | グリッド行数 |
 | `--cols` | 16 | グリッド列数 |
 | `--seeds` | 42 | カンマ区切りの乱数シード |
+| `--metric` | `chebyshev` | 移動先を並べる距離: `chebyshev` / `manhattan` |
 | `--max-iterations` | 500 | 最大反復回数 |
 | `--snapshot-interval` | 0 | スナップショット保存間隔（0=保存しない） |
 | `--output-dir` | `results` | 出力先ベースディレクトリ |
